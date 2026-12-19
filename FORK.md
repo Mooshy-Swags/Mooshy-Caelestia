@@ -20,6 +20,10 @@ This directory is a **QML-only fork** of `caelestia-shell` v2.6.0 with these cus
    the dashboard's Media tab moved to a top-left page toggled by `screenState.media`
    (`caelestia:media` global shortcut, IPC `drawers toggle media`). Keybind lives in
    `~/.config/caelestia/hypr-vars.lua` (`kbShowMedia`) and `hypr-user.lua` — user-owned files.
+   A bar button (`modules/bar/components/MediaButton.qml`, `queue_music` icon) toggles the same
+   page; `Bar.qml` injects a `"media"` bar entry just before the `clock` entry by default
+   (suppressed when `dashboard.showMedia` is off, or if the bar `entries` config already
+   contains a `media` entry).
 3. **Clock opens the dashboard** (`modules/bar/components/Clock.qml`, `modules/bar/Bar.qml`).
 
 Extra files here that are not part of the shell: `activate.sh` (switch the live session to the fork),

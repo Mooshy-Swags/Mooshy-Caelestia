@@ -110,7 +110,24 @@ ColumnLayout {
         id: repeater
 
         model: ScriptModel {
-            values: root.Config.bar.entries.values.filter(e => e.enabled)
+            values: {
+                const all = root.Config.bar.entries.values;
+                const entries = all.filter(e => e.enabled);
+                // Built-in media page button: shown before the clock unless the bar
+                // entries already place a "media" entry themselves.
+                if (root.Config.dashboard.showMedia && !all.some(e => e.id === "media")) {
+                    const clockIndex = entries.findIndex(e => e.id === "clock");
+                    const mediaEntry = {
+                        id: "media",
+                        enabled: true
+                    };
+                    if (clockIndex >= 0)
+                        entries.splice(clockIndex, 0, mediaEntry);
+                    else
+                        entries.push(mediaEntry);
+                }
+                return entries;
+            }
         }
 
         DelegateChooser {
@@ -155,6 +172,15 @@ ColumnLayout {
                 delegate: EntryWrapper {
                     Tray {
                         objectName: "taskbarTray"
+                    }
+                }
+            }
+            DelegateChoice {
+                roleValue: "media"
+                delegate: EntryWrapper {
+                    MediaButton {
+                        objectName: "taskbarMediaButton"
+                        screenState: root.screenState
                     }
                 }
             }
