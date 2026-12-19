@@ -1,3 +1,11 @@
+> [!IMPORTANT]
+> **This is a custom fork of `caelestia-shell` v2.6.0** (not upstream Caelestia).
+> It adds a window-bend popup effect, a standalone media page, a media button on the bar and
+> a clock that opens the dashboard.
+>
+> - **Install on another computer (already running Caelestia):** see [INSTALL.md](INSTALL.md)
+> - **What changed, maintenance, and updating after upstream releases:** see [FORK.md](FORK.md)
+
 <h1 align=center>caelestia-shell</h1>
 
 <div align=center>

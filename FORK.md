@@ -44,7 +44,7 @@ This directory is a **QML-only fork** of `caelestia-shell` v2.6.0 with these cus
 3. **Clock opens the dashboard** (`modules/bar/components/Clock.qml`, `modules/bar/Bar.qml`).
 
 Extra files here that are not part of the shell: `activate.sh` (switch the live session to the fork),
-`FORK.md` (this file).
+`INSTALL.md` (step-by-step installation on another computer running Caelestia), `FORK.md` (this file).
 
 ## How the fork is wired
 
