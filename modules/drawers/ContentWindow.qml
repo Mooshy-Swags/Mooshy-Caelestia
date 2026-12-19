@@ -127,12 +127,10 @@ StyledWindow {
         }
     }
 
-    // Re-drawn desktop background (wallpaper, shown as it appears through the
-    // translucent blurred windows) in the gap between the border ring and the windows
-    // bent away around each popup, plus their focus highlight. Sits under the scrim
-    // and the drawers blob layer, which casts the border ring's shadow onto it; the
-    // bent-edge shadow is drawn by the shader itself (over windows only), so no layer
-    // effect spills it onto the real background at the windows' edges.
+    // Re-drawn desktop background (an unmodified copy of the wallpaper) in the gap
+    // between the border ring and the windows bent away around each popup, plus their
+    // focus highlight. Sits under the scrim and the drawers blob layer, which casts the
+    // border ring's shadow onto it.
     Item {
         id: bendBgItem
 
@@ -148,7 +146,6 @@ StyledWindow {
             borderThickness: root.borderThickness
             roundingScale: root.roundingScale
             surfaceColour: root.surfaceColour
-            shadowColour: Qt.alpha(Colours.palette.m3shadow, Math.max(0, root.shadowOpacity))
             mode: 0
         }
     }
