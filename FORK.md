@@ -9,10 +9,16 @@ This directory is a **QML-only fork** of `caelestia-shell` v2.6.0 with these cus
    away around that edge with their focus-highlight border traced along the outer edge of the
    re-drawn background. The gap is a straight, unmodified copy of the wallpaper texture (no tint,
    blur or shading), so it reads as transparent to the wallpaper, matching the outer-edge gap.
+   Along the focus edge, the gap side gets a soft glow of the focus-edge colour
+   (`glowRadius`/`glowStrength`), reproducing the haze a highlighted window's border casts onto
+   the desktop background around it. The background patch mask extends off the windows across
+   the desktop gaps within the popup's cut zone, down to the outer-edge frame's inner edge, so
+   the window glow/shadow that would otherwise remain visible in those gaps is overwritten.
    The popup silhouette includes the blob's base fillet where a popup attaches to the outer edge
    frame, so the ring and the bent-window gap merge into the outer border with the same curvature
    as the stock blob. Tunables: `~/.config/caelestia/window-bend.json`
-   (`{"enabled": true, "thickness": 10, "gap": 20, "filletRadius": 20, "strokeWidth": 2}`).
+   (`{"enabled": true, "thickness": 10, "gap": 20, "filletRadius": 20, "strokeWidth": 2,
+   "glowRadius": 10, "glowStrength": 0.12}`).
    Layering: the ring is drawn in the drawers blob layer (so its shadow falls onto the background
    patch and windows); the background patch + focus highlights are drawn in a single shader pass
    below the scrim. The patch extends 1px past each window's silhouette, so it fully covers the

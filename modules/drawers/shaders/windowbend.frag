@@ -37,6 +37,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 popupBounds;     // minX, minY, maxX, maxY of the popup union + cut reach
     vec4 frameRect;       // outer-edge frame inner rect: cx, cy, halfW, halfH
     vec4 frameProps;      // x = inner rounding radius, y = frame present (1/0)
+    vec4 glowParams;      // x = focus-edge glow radius (px), y = glow strength (0 disables)
     vec4 pd0;
     vec4 pd1;
     vec4 pd2;
@@ -504,6 +505,12 @@ void main() {
             continue;
         material = min(material, max(dSArr[i] - 1.0, dHArr[i]));
     }
+    // Extend the re-drawn background off the windows, across the desktop background
+    // around them, down to the outer-edge frame: within the popup's cut zone (dCut < 0)
+    // the wallpaper patch keeps going past the window silhouettes (overwriting the
+    // window glow/shadow that would otherwise show in the gaps next to them) and stops
+    // at the frame's inner edge (frameDist > 0 inside the frame hole).
+    material = min(material, max(dCut, -frameDist));
 
     // The re-drawn background is a straight, unmodified copy of the desktop wallpaper
     // (the same texture the background layer draws), so the gap reads as transparent to
@@ -521,9 +528,19 @@ void main() {
         if (dHArr[i] >= 1e9 || occlArr[i] <= 0.0)
             continue;
         float strip = max(max(dHArr[i] - strokeWidth, -dHArr[i]), max(dSArr[i] + strokeWidth, dCut - filletRadius));
+        vec4 c = fArr[i] > 0.5 ? activeColor : inactiveColor;
+        // Focus glow: reproduce the soft haze the highlighted window's border casts on
+        // the desktop background, but only on the re-drawn-background side of the focus
+        // edge (the gap the focus highlight surrounds), fading away from the bent edge.
+        float glowD = max(strip, 0.0);
+        float glow = 1.0 - smoothstep(0.0, max(glowParams.x, 0.001), glowD);
+        float ga = glow * glowParams.y * c.a * bgA;
+        if (ga > 0.0) {
+            outCol.rgb = c.rgb * ga + outCol.rgb * (1.0 - ga);
+            outCol.a = ga + outCol.a * (1.0 - ga);
+        }
         float s = coverage(strip);
         if (s > 0.0) {
-            vec4 c = fArr[i] > 0.5 ? activeColor : inactiveColor;
             float sa = s * c.a;
             outCol.rgb = c.rgb * sa + outCol.rgb * (1.0 - sa);
             outCol.a = sa + outCol.a * (1.0 - sa);

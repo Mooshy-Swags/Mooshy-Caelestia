@@ -72,6 +72,16 @@ Item {
         const s = overrides.strokeWidth;
         return s !== undefined && s >= 0 ? s : hyprBorderSize;
     }
+    // Soft glow reproduced on the re-drawn background side of the focus edge, matching
+    // the haze a highlighted window's border casts onto the desktop background around it.
+    readonly property real glowRadius: {
+        const r = overrides.glowRadius;
+        return r !== undefined && r >= 0 ? r : 10;
+    }
+    readonly property real glowStrength: {
+        const g = overrides.glowStrength;
+        return g !== undefined && g >= 0 ? g : 0.12;
+    }
 
     // ------------------------------------------------------------ hyprland state
     // Border size / rounding / colours are read from the compositor so that the
@@ -563,6 +573,7 @@ Item {
         property vector4d popupBounds: root.popupBounds
         property vector4d frameRect: root.frameRect
         property vector4d frameProps: root.frameProps
+        property vector4d glowParams: Qt.vector4d(root.glowRadius, root.glowStrength, 0, 0)
         property Item backgroundTexture: backgroundCapture
         property vector4d pd0: root.panelVecs[0]
         property vector4d pd1: root.panelVecs[1]
