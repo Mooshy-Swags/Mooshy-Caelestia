@@ -190,8 +190,12 @@ float panelDist(vec2 pixel, vec4 rect, vec4 props, vec4 invDm, vec4 sh, vec4 rad
 }
 
 float coverage(float d) {
-    float w = fwidth(d);
-    return 1.0 - smoothstep(-w, w, d);
+    // Fixed ~1px antialiasing ramp. fwidth(d) would blow up on pixels whose 2x2 quad
+    // straddles a control-flow boundary (the early-outs and window/occlusion skips
+    // below leave helper-lane values undefined), smearing a faint half-transparent
+    // outline ~filletRadius outside the drawn region. All distances here are pixel
+    // distances with ~unit gradient, so a constant width antialiases cleanly.
+    return 1.0 - smoothstep(-1.0, 1.0, d);
 }
 
 // Merged SDF of the popup blob shapes: same rounded-box evaluation, deformation,
@@ -325,9 +329,8 @@ float popupSdf(vec2 pixel) {
 // props = (radius, focused, 0, 0). dCut = distance outside the cut boundary (the
 // outer edge of the re-drawn background). The cut region is smin(dCut, outside-of-
 // window): the same circular fillet the outer edge frame uses where it joins a popup.
-// Keep dH continuous everywhere: coverage() differentiates it (fwidth), so any
-// piecewise branch that jumps between values would smear a false outline along the
-// branch contour.
+// Keep dH continuous everywhere: a piecewise branch that jumps between values would
+// put a false outline along the branch contour wherever the cut is antialiased.
 vec2 windowEval(float dCut, vec2 pixel, vec4 rect, vec4 props) {
     float wr = min(props.x, min(rect.z, rect.w));
     float dS = sdRoundedBox(pixel, rect.xy, rect.zw, wr);
