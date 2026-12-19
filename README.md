@@ -1,10 +1,125 @@
-> [!IMPORTANT]
-> **This is a custom fork of `caelestia-shell` v2.6.0** (not upstream Caelestia).
-> It adds a window-bend popup effect, a standalone media page, a media button on the bar and
-> a clock that opens the dashboard.
->
-> - **Install on another computer (already running Caelestia):** see [INSTALL.md](INSTALL.md)
-> - **What changed, maintenance, and updating after upstream releases:** see [FORK.md](FORK.md)
+<h1 align=center>Mooshy-Caelestia</h1>
+
+<div align=center>
+A personal, QML-only custom fork of <a href="https://github.com/caelestia-dots/shell">caelestia-shell</a> <b>v2.6.0</b><br>
+Built for the <a href="https://github.com/caelestia-dots/caelestia">Caelestia</a> dotfiles (Hyprland + Quickshell)
+</div>
+
+---
+
+This repository is a customised copy of the [Caelestia](https://github.com/caelestia-dots/caelestia) desktop shell
+([`caelestia-dots/shell`](https://github.com/caelestia-dots/shell) v2.6.0). It keeps the upstream shell as-is and
+adds a handful of personal features on top of it.
+
+> [!NOTE]
+> **This is a fork, not upstream Caelestia.** For the original shell, support, documentation and feature requests,
+> see [caelestia-dots/shell](https://github.com/caelestia-dots/shell) and
+> [caelestia-dots/caelestia](https://github.com/caelestia-dots/caelestia) (or the
+> [Caelestia Discord](https://caelestiashell.com/discord)). The upstream README is preserved at the bottom of this file.
+
+## Custom changes
+
+### 1. Window bend — popups "cave" into the windows below
+
+Every Caelestia popup (bar popouts, dashboard, launcher, OSD, media page, …) now pushes the windows around it
+away instead of sitting flat on top of them. Around the popup, the shell mirrors the arrangement it uses at the
+outer screen edge:
+
+- the same **border ring** as the screen edge (`border.thickness` colour, rounding and smoothing);
+- a **gap** the width of the outer-edge gap (`general:gaps_out`) showing a straight, unmodified copy of the
+  desktop wallpaper, so it reads as transparent to the wallpaper;
+- the **windows bent away** around that gap, with their **focus-highlight border** traced along the new bent
+  edge (active border colour for the focused window);
+- a soft **glow along the focus edge** (on the gap side) that matches the haze a highlighted window's border
+  casts onto the wallpaper around it;
+- the background patch extends off the window silhouettes across the desktop gaps inside the popup's cut zone,
+  down to the outer-edge frame, so window glow/shadow left in those gaps is overwritten.
+
+It works over multiple windows at once, follows window moves/resizes, merges cleanly with the outer screen
+border when a popup is attached to the edge, and updates live while popups animate.
+
+Tunable in `~/.config/caelestia/window-bend.json` (watched live; `{"enabled": false}` is a quick kill switch):
+
+```json
+{
+  "enabled": true,
+  "thickness": 10,
+  "gap": 20,
+  "filletRadius": 20,
+  "strokeWidth": 2,
+  "glowRadius": 10,
+  "glowStrength": 0.12
+}
+```
+
+Implementation: `modules/drawers/WindowBend.qml`, `modules/drawers/shaders/windowbend.frag` (+ compiled `.qsb`)
+and hooks in `modules/drawers/ContentWindow.qml`.
+
+### 2. Standalone media page
+
+The dashboard's Media tab was split out into a separate page at the top-left of the screen:
+
+- toggled by the **media button on the bar** (`queue_music` icon, injected just before the clock by default),
+  the `caelestia:media` global shortcut (e.g. `SUPER + ALT + M`, see [INSTALL.md](INSTALL.md#3-optional-keybind-for-the-media-page)),
+  or IPC (`caelestia shell drawers toggle media`);
+- stays open until toggled off — no hover auto-close, and opening/closing the launcher (SUPER) does not close it;
+- when the **dashboard is open** at the same time and they would overlap, the **lyrics section collapses**
+  first (page width 1000 → 672). On narrow screens where the condensed page still overlaps, it slides down
+  below the dashboard in step with the dashboard's own open animation.
+
+Implementation: `modules/media/Wrapper.qml`, `modules/dashboard/Media.qml`, `modules/bar/components/MediaButton.qml`
+and hunks in `components/ScreenState.qml`, `daemons/Shortcuts.qml`, `modules/drawers/*`, `modules/bar/Bar.qml`,
+`modules/dashboard/Content.qml`, `modules/nexus/pages/panels/DashboardPanel.qml`.
+
+### 3. Clock opens the dashboard
+
+Clicking the bar clock now opens the dashboard instead of the old calendar popup.
+
+Implementation: `modules/bar/components/Clock.qml`, `modules/bar/Bar.qml`.
+
+### Compatibility
+
+The fork is **QML-only**: the compiled C++ plugins (`Caelestia.Blobs`, `Caelestia.Config`, `Caelestia.Shaders`,
+`Caelestia.State`, …) are **not** forked and always come from the installed `caelestia-shell` package
+(2.6.0 for this tree). Upstream `.github/workflows` are removed (they cannot run in a fork); verification is done
+locally with Qt6 `qmllint` against the installed plugins and `qsb` for the shader.
+
+## Installation
+
+- **On another computer that already runs Caelestia:** follow [INSTALL.md](INSTALL.md) — it covers cloning
+  this repo, adding the upstream remote, running [`activate.sh`](activate.sh), the optional media keybind,
+  verifying, and rolling back.
+- In short, once the prerequisites are met (`caelestia-shell` 2.6.0 + Caelestia dots installed):
+
+  ```sh
+  git clone git@github.com:Mooshy-Swags/Mooshy-Caelestia.git ~/Documents/CustomCaelestia
+  cd ~/Documents/CustomCaelestia
+  git remote add upstream https://github.com/caelestia-dots/shell.git
+  git remote set-url --push upstream DISABLED
+  git fetch upstream --tags
+  ./activate.sh
+  ```
+
+## Updating & maintenance
+
+- **Automated:** `update-all-custom.sh` from the
+  [AutoUpdater](https://github.com/Mooshy-Swags/AutoUpdater) repo (`update-all-custom --check` to dry-run) rebases
+  the custom commits onto new upstream `v*` tags, recompiles the shader if needed, lints against the installed
+  plugins, pushes, and restarts the shell.
+- **Manual steps, architecture, known limitations and what to do when upstream changes:** see [FORK.md](FORK.md).
+
+## Credits
+
+- Original shell, design and dotfiles: [caelestia-dots/shell](https://github.com/caelestia-dots/shell) and
+  [caelestia-dots/caelestia](https://github.com/caelestia-dots/caelestia) (soramane / the Caelestia contributors),
+  licensed under the **GPL-3.0** (see [LICENSE](LICENSE)).
+- Built on [Quickshell](https://quickshell.outfoxxed.me) and [Hyprland](https://hypr.land).
+- Custom changes in this fork: [Mooshy-Swags](https://github.com/Mooshy-Swags).
+
+---
+
+<details>
+<summary><b>Upstream README (caelestia-shell v2.6.0)</b></summary>
 
 <h1 align=center>caelestia-shell</h1>
 
@@ -1086,3 +1201,5 @@ Finally, another thank you to all the configs I took inspiration from (only one 
 
 [dots-repo]: https://github.com/caelestia-dots/caelestia
 [discord]: https://caelestiashell.com/discord
+
+</details>
