@@ -38,6 +38,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 frameRect;       // outer-edge frame inner rect: cx, cy, halfW, halfH
     vec4 frameProps;      // x = inner rounding radius, y = frame present (1/0)
     vec4 shadowColor;     // rgb = shadow colour, a = shadow strength (0 disables)
+    vec4 backdropParams;  // x = wallpaper visibility through the window backdrop (0..1), y = backdrop blur sigma in px
     vec4 pd0;
     vec4 pd1;
     vec4 pd2;
@@ -197,6 +198,28 @@ float coverage(float d) {
     // outline ~filletRadius outside the drawn region. All distances here are pixel
     // distances with ~unit gradient, so a constant width antialiases cleanly.
     return 1.0 - smoothstep(-1.0, 1.0, d);
+}
+
+// Blurred desktop background, approximating the compositor's window backdrop blur
+// (Hyprland's dual-Kawase blur; a 5x5 Gaussian kernel on the wallpaper texture).
+vec4 blurBackground(vec2 uv, float sigma) {
+    vec4 c = texture(backgroundTexture, uv);
+    if (sigma < 0.25)
+        return c;
+    vec2 px = 1.0 / vec2(max(itemWidth, 1.0), max(itemHeight, 1.0));
+    float stepPx = sigma * 1.1;
+    float inv2s2 = 1.0 / (2.0 * sigma * sigma);
+    vec4 sum = vec4(0.0);
+    float wsum = 0.0;
+    for (int j = -2; j <= 2; j++) {
+        for (int i = -2; i <= 2; i++) {
+            vec2 off = vec2(float(i), float(j)) * stepPx;
+            float w = exp(-dot(off, off) * inv2s2);
+            sum += textureLod(backgroundTexture, uv + off * px, 0.0) * w;
+            wsum += w;
+        }
+    }
+    return sum / wsum;
 }
 
 // Merged SDF of the popup blob shapes: same rounded-box evaluation, deformation,
@@ -506,18 +529,34 @@ void main() {
         material = min(material, max(dSArr[i] - 1.0, dHArr[i]));
     }
 
-    // Bent-window edge shadow: the remaining window edge casts the same drop shadow
-    // onto the re-drawn background that the compositor draws around the window on the
-    // real desktop. It falls on the patch side (inside the cut, fading from the bent
-    // edge toward the popup) so the revealed background darkens into the window edge
-    // instead of ending in a hard bright line where the background starts and stops.
-    float edgeShadow = shadowColor.a * 0.45 * smoothstep(-11.0, 0.0, material);
+    // Bent-window edge shadow: the re-drawn background casts a soft shadow onto the
+    // remaining windows, like the outer edge border does onto the gap. Only applied
+    // over windows (winGate), never onto the real desktop outside the window
+    // silhouette, where the patch has to blend seamlessly into the real background.
+    float dWin = 1e10;
+    for (int i = 0; i < 16; i++) {
+        if (dSArr[i] < 1e9)
+            dWin = min(dWin, dSArr[i]);
+    }
+    float winGate = 1.0 - smoothstep(0.0, 0.75, dWin);
+    float shadowA = shadowColor.a * 0.45 * (1.0 - smoothstep(-1.0, 11.0, material)) * winGate;
 
     float bgA = coverage(material);
-    vec4 bgTex = texture(backgroundTexture, qt_TexCoord0);
-    vec3 bgCol = bgFallback.rgb * (1.0 - bgTex.a) + bgTex.rgb;
-    bgCol = mix(bgCol, shadowColor.rgb, edgeShadow);
-    vec4 outCol = vec4(bgCol, 1.0) * bgA;
+    vec3 bgCol = vec3(0.0);
+    if (material < 1.0) {
+        // The revealed background is drawn the way the desktop wallpaper shows through
+        // the translucent, blurred windows around the popup (e.g. foot at alpha 0.78 over
+        // the compositor's window blur): blurred by that backdrop blur and mostly tinted
+        // with the surface colour, so the gap blends with the surrounding windows instead
+        // of standing out as a bright sharp band whose start and end are obvious.
+        vec4 bgTex = blurBackground(qt_TexCoord0, backdropParams.y);
+        vec3 texCol = bgFallback.rgb * (1.0 - bgTex.a) + bgTex.rgb;
+        bgCol = mix(bandColor.rgb, texCol, clamp(backdropParams.x, 0.0, 1.0));
+    }
+    // Shadow behind the re-drawn background; the patch composites over it.
+    vec4 outCol = vec4(shadowColor.rgb * shadowA, shadowA);
+    outCol.rgb = bgCol * bgA + outCol.rgb * (1.0 - bgA);
+    outCol.a = bgA + outCol.a * (1.0 - bgA);
 
     // Focus highlight: trace the border width on the visible side of each bent
     // window outline (the outer edge of the re-drawn background), limited to the

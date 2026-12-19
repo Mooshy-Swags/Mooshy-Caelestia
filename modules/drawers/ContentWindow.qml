@@ -127,12 +127,12 @@ StyledWindow {
         }
     }
 
-    // Re-drawn desktop background (wallpaper) in the gap between the border ring and
-    // the windows bent away around each popup, plus their focus highlight. Sits under
-    // the scrim and the drawers blob layer, which casts the border ring's shadow onto
-    // it; the bent-edge shadow (the window's own drop shadow falling on the revealed
-    // background) is drawn by the shader itself into the patch, so no layer effect
-    // spills it onto the real background at the windows' edges.
+    // Re-drawn desktop background (wallpaper, shown as it appears through the
+    // translucent blurred windows) in the gap between the border ring and the windows
+    // bent away around each popup, plus their focus highlight. Sits under the scrim
+    // and the drawers blob layer, which casts the border ring's shadow onto it; the
+    // bent-edge shadow is drawn by the shader itself (over windows only), so no layer
+    // effect spills it onto the real background at the windows' edges.
     Item {
         id: bendBgItem
 

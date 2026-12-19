@@ -11,9 +11,10 @@ import qs.utils
 
 // Mirrors the outer-edge border arrangement around every popup, over the
 // application windows underneath: the same border ring as the screen edge,
-// then re-drawn desktop background (the wallpaper, for the outer-edge gap
-// width), then the windows bending away around it with their focus highlight
-// tracing the outer edge of the re-drawn background.
+// then re-drawn desktop background (the wallpaper as it shows through the
+// translucent blurred windows, for the outer-edge gap width), then the windows
+// bending away around it with their focus highlight tracing the outer edge of
+// the re-drawn background.
 //
 // The popup contours are evaluated with the exact same SDF maths as the blob
 // group (rounded boxes, deformation, corner fill, pairwise smooth min), so the
@@ -29,9 +30,9 @@ Item {
     required property real borderThickness // animated outer edge border thickness (0 in fullscreen)
     required property real roundingScale
     required property color surfaceColour // drawers border / popup background colour
-    // Drop shadow of the remaining windows falling onto the re-drawn background next to
-    // the bent edge (rgb + alpha strength; alpha 0 disables it). Drawn in the shader into
-    // the background colour so the patch blends into the window edge.
+    // Drop shadow cast by the re-drawn background onto the bent windows (rgb + alpha strength;
+    // alpha 0 disables it). Drawn in the shader rather than as a layer effect so it only
+    // falls on windows, never on the real desktop outside the window silhouettes.
     property color shadowColour: "black"
     // 0 = re-drawn background + focus highlight (drawn under the drawers blob layer),
     // 1 = border ring only (drawn in the blob layer so it shadows the background patch)
@@ -86,6 +87,30 @@ Item {
     property color activeBorderColour: Qt.alpha(Colours.palette.m3primary, 0.9)
     property color inactiveBorderColour: Qt.alpha(Colours.palette.m3onSurfaceVariant, 0.07)
     property color backgroundFallbackColour: Qt.alpha(Colours.palette.m3surfaceContainer, 1)
+    property bool hyprBlurEnabled: true
+    property int hyprBlurSize: 8
+    property int hyprBlurPasses: 2
+
+    // Effective blur sigma approximating Hyprland's window backdrop blur for the
+    // configured size/passes (dual-Kawase; the measured spread is ~1/3 of its damage
+    // radius 2 * size * (2^passes - 1)). Used to re-draw the background as it shows
+    // through the blurred windows around a popup.
+    readonly property real hyprBlurSigma: hyprBlurEnabled ? Math.min(12, Math.max(0, hyprBlurSize) * (Math.pow(2, Math.max(1, hyprBlurPasses)) - 1) / 1.5) : 0
+
+    // How the re-drawn background is shown in the gap: as the wallpaper looks through the
+    // translucent, blurred windows around the popup (e.g. foot at alpha 0.78), i.e. blurred
+    // and mostly covered by the surface colour, so the gap blends with the surrounding
+    // windows instead of ending in a bright band. Tunable in window-bend.json:
+    //   "backdropVisibility" (0..1 wallpaper visibility, default 0.21),
+    //   "backdropBlur" (blur sigma in px, default: derived from Hyprland's blur config).
+    readonly property real backdropVisibility: {
+        const v = overrides.backdropVisibility;
+        return v === undefined || v < 0 ? 0.21 : Math.min(1, v);
+    }
+    readonly property real backdropBlur: {
+        const b = overrides.backdropBlur;
+        return b !== undefined && b >= 0 ? b : hyprBlurSigma;
+    }
 
     Process {
         id: hyprOptionsProc
@@ -93,7 +118,7 @@ Item {
         command: [
             "sh",
             "-c",
-            "hyprctl -j getoption general:border_size; " + "hyprctl -j getoption decoration:rounding; " + "hyprctl -j getoption general:gaps_out; " + "hyprctl -j getoption general:col.active_border; " + "hyprctl -j getoption general:col.inactive_border; " + "hyprctl -j getoption misc:background_color"
+            "hyprctl -j getoption general:border_size; " + "hyprctl -j getoption decoration:rounding; " + "hyprctl -j getoption general:gaps_out; " + "hyprctl -j getoption general:col.active_border; " + "hyprctl -j getoption general:col.inactive_border; " + "hyprctl -j getoption misc:background_color; " + "hyprctl -j getoption decoration:blur:enabled; " + "hyprctl -j getoption decoration:blur:size; " + "hyprctl -j getoption decoration:blur:passes"
         ]
         stdout: StdioCollector {
             onStreamFinished: root.applyHyprOptions(text)
@@ -139,6 +164,12 @@ Item {
                 activeBorderColour = parseHyprColour(o, activeBorderColour);
             else if (o.option === "general:col.inactive_border")
                 inactiveBorderColour = parseHyprColour(o, inactiveBorderColour);
+            else if (o.option === "decoration:blur:enabled")
+                hyprBlurEnabled = o.bool === true;
+            else if (o.option === "decoration:blur:size" && typeof o.int === "number")
+                hyprBlurSize = Math.max(0, o.int);
+            else if (o.option === "decoration:blur:passes" && typeof o.int === "number")
+                hyprBlurPasses = Math.max(1, o.int);
         }
     }
 
@@ -513,9 +544,10 @@ Item {
     }
 
     // --------------------------------------------- re-drawn desktop background
-    // Hidden copy of this screen's wallpaper, sampled by the shader to re-draw the
-    // background between the border ring and the bent windows. Matches the background
-    // layer's Wallpaper (same Visual component) so the patch blends seamlessly.
+    // Hidden copy of this screen's wallpaper, sampled (and blurred/tinted like a
+    // translucent window backdrop) by the shader to re-draw the background between
+    // the border ring and the bent windows. Matches the background layer's Wallpaper
+    // (same Visual component) so the patch blends seamlessly.
     // Only loaded for the background pass (mode 0).
     Loader {
         id: backgroundLoader
@@ -568,6 +600,7 @@ Item {
         property vector4d frameRect: root.frameRect
         property vector4d frameProps: root.frameProps
         property vector4d shadowColor: root.shadowColor
+        property vector4d backdropParams: Qt.vector4d(root.backdropVisibility, root.backdropBlur, 0, 0)
         property Item backgroundTexture: backgroundCapture
         property vector4d pd0: root.panelVecs[0]
         property vector4d pd1: root.panelVecs[1]

@@ -7,17 +7,22 @@ This directory is a **QML-only fork** of `caelestia-shell` v2.6.0 with these cus
    popup — the same border ring as the screen edge (`border.thickness`), then a re-drawn copy of the
    desktop background filling the outer-edge gap width (`general:gaps_out`), then the windows bent
    away around that edge with their focus-highlight border traced along the outer edge of the
-   re-drawn background. The popup silhouette includes the blob's base fillet where a popup attaches
+   re-drawn background. The wallpaper in the gap is shown the way it looks through the translucent,
+   blurred windows around the popup (e.g. foot at alpha 0.78 over the compositor's window blur):
+   blurred with Hyprland's blur configuration (`decoration:blur:size`/`passes`) and mostly tinted
+   with the surface colour, so the gap blends into the surrounding windows instead of standing out
+   as a bright band. The popup silhouette includes the blob's base fillet where a popup attaches
    to the outer edge frame, so the ring and the bent-window gap merge into the outer border with the
    same curvature as the stock blob. Tunables: `~/.config/caelestia/window-bend.json`
-   (`{"enabled": true, "thickness": 10, "gap": 20, "filletRadius": 20, "strokeWidth": 2}`).
+   (`{"enabled": true, "thickness": 10, "gap": 20, "filletRadius": 20, "strokeWidth": 2,
+   "backdropVisibility": 0.21, "backdropBlur": 4}` — the last two default to the surface-colour
+   visibility through a 0.78-alpha window and to a blur sigma derived from the Hyprland blur).
    Layering: the ring is drawn in the drawers blob layer (so its shadow falls onto the background
    patch and windows); the background patch + focus highlights + the bent-edge shadow are drawn in
-   a single shader pass below the scrim. The bent-edge shadow is computed in the shader (into the
-   re-drawn background next to the cut boundary, fading inward, like the window's drop shadow on
-   the real desktop) rather than by a layer effect, and the patch extends 1px past each window's
-   silhouette, so it fully covers the window's own border/AA fringe and blends into the real
-   background without a seam line at the window's original edge.
+   a single shader pass below the scrim. The bent-edge shadow is computed in the shader (onto the
+   windows next to the cut boundary, following it) rather than by a layer effect, and the patch
+   extends 1px past each window's silhouette, so it fully covers the window's own border/AA fringe
+   and blends into the real background without a seam line at the window's original edge.
 2. **Standalone media page** (`modules/media/Wrapper.qml`, hunks in `components/ScreenState.qml`,
    `daemons/Shortcuts.qml`, `modules/drawers/{ContentWindow,Interactions,Panels,Regions}.qml`,
    `modules/dashboard/Content.qml`, `modules/nexus/pages/panels/DashboardPanel.qml`):
@@ -27,7 +32,8 @@ This directory is a **QML-only fork** of `caelestia-shell` v2.6.0 with these cus
    dashboard is open at the same time and the page would overlap it, the lyrics section collapses
    first (`MediaPage.Wrapper.hideLyrics`; `Dashboard.Media.showLyrics`, page width 1000 → 672);
    only if the condensed page still overlaps (narrow screens) does it slide down below the
-   dashboard (`MediaPage.Wrapper.dodgeOffset`).
+   dashboard (`MediaPage.Wrapper.dodgeOffset`, targeting the dashboard's full height so it moves
+   in step with the dashboard's open animation rather than lagging behind it).
    Keybind lives in `~/.config/caelestia/hypr-vars.lua` (`kbShowMedia`) and `hypr-user.lua` —
    user-owned files.
    A bar button (`modules/bar/components/MediaButton.qml`, `queue_music` icon) toggles the same

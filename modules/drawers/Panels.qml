@@ -140,7 +140,10 @@ Item {
             const gap = Tokens.spacing.medium;
             if (dashboard.x >= mediaPage.condensedWidth + gap)
                 return 0;
-            return dashboard.height * (1 - dashboard.offsetScale) + gap;
+            // Use the dashboard's full height directly (not offsetScale) so the media
+            // page starts sliding down immediately, in step with the dashboard's own
+            // open animation, instead of chasing its animated offset a beat behind.
+            return dashboard.height + gap;
         }
     }
 
