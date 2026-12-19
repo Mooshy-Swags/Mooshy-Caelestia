@@ -130,12 +130,12 @@ Item {
         // first collapse the lyrics section; if the condensed page still overlaps
         // (narrow screens), slide down below the dashboard as a fallback.
         hideLyrics: {
-            if (!dashboard.shouldBeActive)
+            if (!dashboard.shouldBeActive || !mediaPage.shouldBeActive)
                 return false;
             return dashboard.x < mediaPage.pageWidth + Tokens.spacing.medium;
         }
         dodgeOffset: {
-            if (!dashboard.shouldBeActive || !mediaPage.hideLyrics)
+            if (!dashboard.shouldBeActive || !mediaPage.shouldBeActive || !mediaPage.hideLyrics)
                 return 0;
             const gap = Tokens.spacing.medium;
             if (dashboard.x >= mediaPage.condensedWidth + gap)

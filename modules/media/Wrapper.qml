@@ -27,7 +27,10 @@ Item {
     property real dodgeOffset: 0
 
     visible: offsetScale < 1
-    anchors.topMargin: (-implicitHeight - 5) * offsetScale + dodgeOffset
+    // Only apply the dodge while the page is on screen (offsetScale 0 = open): the
+    // panel blob is drawn from this item's geometry even while closed, so a non-zero
+    // dodge on a closed page would leave a ghost panel in the blob layer.
+    anchors.topMargin: (-implicitHeight - 5) * offsetScale + dodgeOffset * (1 - offsetScale)
     implicitHeight: content.implicitHeight || pageHeight
     implicitWidth: content.implicitWidth || pageWidth
     opacity: 1 - offsetScale

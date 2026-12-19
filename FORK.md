@@ -34,7 +34,11 @@ This directory is a **QML-only fork** of `caelestia-shell` v2.6.0 with these cus
    first (`MediaPage.Wrapper.hideLyrics`; `Dashboard.Media.showLyrics`, page width 1000 → 672);
    only if the condensed page still overlaps (narrow screens) does it slide down below the
    dashboard (`MediaPage.Wrapper.dodgeOffset`, targeting the dashboard's full height so it moves
-   in step with the dashboard's open animation rather than lagging behind it).
+   in step with the dashboard's open animation rather than lagging behind it). Both the lyrics
+   collapse and the dodge are gated on the media page actually being open, and the dodge is
+   scaled by the page's open state (`1 - offsetScale`), because the popup blob is drawn from the
+   wrapper's geometry even while closed — otherwise a wide dashboard tab (e.g. Performance)
+   would push the closed page's blob on screen as a ghost panel.
    Keybind lives in `~/.config/caelestia/hypr-vars.lua` (`kbShowMedia`) and `hypr-user.lua` —
    user-owned files.
    A bar button (`modules/bar/components/MediaButton.qml`, `queue_music` icon) toggles the same
