@@ -127,6 +127,35 @@ StyledWindow {
         }
     }
 
+    // Re-drawn desktop background (wallpaper) in the gap between the border ring and
+    // the windows bent away around each popup, plus their focus highlight. Sits under
+    // the scrim and the drawers blob layer; its own shadow gives the bent window edge
+    // depth, while the blob layer above casts the border ring's shadow onto it.
+    Item {
+        id: bendBgItem
+
+        anchors.fill: parent
+        layer.enabled: true
+        layer.effect: MultiEffect {
+            shadowEnabled: true
+            blurMax: 15
+            shadowColor: Qt.alpha(Colours.palette.m3shadow, Math.max(0, root.shadowOpacity))
+        }
+
+        WindowBend {
+            anchors.fill: parent
+            screen: root.screen
+            blobHost: blobItem
+            group: blobGroup
+            edgeFrame: frame
+            monitor: root.monitor
+            borderThickness: root.borderThickness
+            roundingScale: root.roundingScale
+            surfaceColour: root.surfaceColour
+            mode: 0
+        }
+    }
+
     StyledRect {
         anchors.fill: parent
         opacity: (root.screenState.session && Config.session.enabled) || panels.popouts.detachedMode !== "" ? 0.5 : 0
@@ -251,6 +280,8 @@ StyledWindow {
             }
         }
 
+        // Border ring around the popups (same thickness/colour as the outer edge
+        // border). Part of the blob layer so it casts the same shadow as the frame.
         WindowBend {
             anchors.fill: parent
             screen: root.screen
@@ -261,6 +292,7 @@ StyledWindow {
             borderThickness: root.borderThickness
             roundingScale: root.roundingScale
             surfaceColour: root.surfaceColour
+            mode: 1
         }
     }
 

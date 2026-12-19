@@ -4,18 +4,21 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import Caelestia.Blobs
 import Caelestia.Config
+import Caelestia.Multimedia
 import Caelestia.Shaders
 import qs.services
 import qs.utils
 
-// Re-draws the drawers' border around each popup edge over the application
-// windows underneath, bending the windows' outlines away from the popup with
-// the same border (thickness, smoothing, colour) as the outer edge border.
+// Mirrors the outer-edge border arrangement around every popup, over the
+// application windows underneath: the same border ring as the screen edge,
+// then re-drawn desktop background (the wallpaper, for the outer-edge gap
+// width), then the windows bending away around it with their focus highlight
+// tracing the outer edge of the re-drawn background.
 //
 // The popup contours are evaluated with the exact same SDF maths as the blob
 // group (rounded boxes, deformation, corner fill, pairwise smooth min), so the
-// band tracks the rendered popups frame by frame.
-ShaderEffect {
+// ring/gap track the rendered popups frame by frame.
+Item {
     id: root
 
     required property ShellScreen screen
@@ -26,13 +29,16 @@ ShaderEffect {
     required property real borderThickness // animated outer edge border thickness (0 in fullscreen)
     required property real roundingScale
     required property color surfaceColour // drawers border / popup background colour
+    // 0 = re-drawn background + focus highlight (drawn under the drawers blob layer),
+    // 1 = border ring only (drawn in the blob layer so it shadows the background patch)
+    property int mode: 0
 
     readonly property int maxRects: 16
     readonly property int maxWindows: 16
 
     // ------------------------------------------------------------------ tunables
     // Optional overrides, e.g. ~/.config/caelestia/window-bend.json:
-    //   { "enabled": true, "thickness": 10, "filletRadius": 20, "strokeWidth": 2 }
+    //   { "enabled": true, "thickness": 10, "gap": 20, "filletRadius": 20, "strokeWidth": 2 }
     // A negative value (or missing key) means "use the default below".
     property var overrides: ({})
 
@@ -42,6 +48,15 @@ ShaderEffect {
         if (t === undefined || t < 0)
             return borderThickness;
         return Math.min(t, borderThickness);
+    }
+    // Width of the re-drawn background between the border ring and the bent windows;
+    // defaults to the outer-edge gap (Hyprland general:gaps_out) so the arrangement
+    // around a popup matches the screen edge.
+    readonly property real gap: {
+        const g = overrides.gap;
+        if (g === undefined || g < 0)
+            return hyprGap;
+        return g;
     }
     // Scales the fillet with the (animating) border thickness so it shrinks to 0
     // during a fullscreen transition instead of snapping off at the end.
@@ -63,8 +78,10 @@ ShaderEffect {
     // traced highlight matches the windows' real focus border.
     property real hyprBorderSize: 2
     property real hyprRounding: 20
+    property real hyprGap: 20
     property color activeBorderColour: Qt.alpha(Colours.palette.m3primary, 0.9)
     property color inactiveBorderColour: Qt.alpha(Colours.palette.m3onSurfaceVariant, 0.07)
+    property color backgroundFallbackColour: Qt.alpha(Colours.palette.m3surfaceContainer, 1)
 
     Process {
         id: hyprOptionsProc
@@ -72,7 +89,7 @@ ShaderEffect {
         command: [
             "sh",
             "-c",
-            "hyprctl -j getoption general:border_size; " + "hyprctl -j getoption decoration:rounding; " + "hyprctl -j getoption general:col.active_border; " + "hyprctl -j getoption general:col.inactive_border"
+            "hyprctl -j getoption general:border_size; " + "hyprctl -j getoption decoration:rounding; " + "hyprctl -j getoption general:gaps_out; " + "hyprctl -j getoption general:col.active_border; " + "hyprctl -j getoption general:col.inactive_border; " + "hyprctl -j getoption misc:background_color"
         ]
         stdout: StdioCollector {
             onStreamFinished: root.applyHyprOptions(text)
@@ -106,6 +123,14 @@ ShaderEffect {
                 hyprBorderSize = Math.max(0, o.int);
             else if (o.option === "decoration:rounding" && typeof o.int === "number")
                 hyprRounding = Math.max(0, o.int);
+            else if (o.option === "general:gaps_out") {
+                const m = String(o.css ?? o.custom ?? o.str ?? "").match(/-?\d+/);
+                if (m)
+                    hyprGap = Math.max(0, parseInt(m[0]));
+            } else if (o.option === "misc:background_color" && typeof o.int === "number") {
+                const c = o.int >>> 0;
+                backgroundFallbackColour = Qt.rgba(((c >> 16) & 0xff) / 255, ((c >> 8) & 0xff) / 255, (c & 0xff) / 255, 1);
+            }
             else if (o.option === "general:col.active_border")
                 activeBorderColour = parseHyprColour(o, activeBorderColour);
             else if (o.option === "general:col.inactive_border")
@@ -184,38 +209,50 @@ ShaderEffect {
         return false;
     }
 
+    // Outer-edge border frame geometry, mirroring BlobShape::cacheInvertedRect:
+    // the inner rounded rect of the frame (the area the windows live in).
+    readonly property var frameGeom: computeFrameGeom()
+
+    function computeFrameGeom(): var {
+        const g = { hasInv: false, icx: 0, icy: 0, ihw: 0, ihh: 0, radius: 0 };
+        if (edgeFrame) {
+            const ocx = edgeFrame.x + edgeFrame.width / 2;
+            const ocy = edgeFrame.y + edgeFrame.height / 2;
+            const ohw = edgeFrame.width / 2;
+            const ohh = edgeFrame.height / 2;
+            g.icx = ocx + (edgeFrame.borderLeft - edgeFrame.borderRight) / 2;
+            g.icy = ocy + (edgeFrame.borderTop - edgeFrame.borderBottom) / 2;
+            g.ihw = ohw - (edgeFrame.borderLeft + edgeFrame.borderRight) / 2;
+            g.ihh = ohh - (edgeFrame.borderTop + edgeFrame.borderBottom) / 2;
+            g.hasInv = g.ihw > 0 && g.ihh > 0;
+            g.radius = Math.max(0, Math.min(edgeFrame.radius ?? 0, Math.min(g.ihw, g.ihh)));
+        }
+        return g;
+    }
+
+    // Frame inner rect for the shader: (cx, cy, hw, hh) and (radius, hasInv, 0, 0).
+    readonly property vector4d frameRect: {
+        const g = frameGeom;
+        return g.hasInv ? Qt.vector4d(g.icx, g.icy, g.ihw, g.ihh) : Qt.vector4d(0, 0, 1e5, 1e5);
+    }
+    readonly property vector4d frameProps: Qt.vector4d(frameGeom.radius, frameGeom.hasInv ? 1 : 0, 0, 0)
+
     property var shapeInfo: buildShapeInfo()
 
     function buildShapeInfo(): var {
         // Inner area of the outer edge border (the area the windows live in).
         // Panels resting inside the border band (closed drawers) must not
         // contribute: thickening them would leak the band over the windows.
-        let innerLeft = -1e9;
-        let innerTop = -1e9;
-        let innerRight = 1e9;
-        let innerBottom = 1e9;
-        let hasInv = false;
-        let icx = 0;
-        let icy = 0;
-        let ihw = 0;
-        let ihh = 0;
-        if (edgeFrame) {
-            const ocx = edgeFrame.x + edgeFrame.width / 2;
-            const ocy = edgeFrame.y + edgeFrame.height / 2;
-            const ohw = edgeFrame.width / 2;
-            const ohh = edgeFrame.height / 2;
-            icx = ocx + (edgeFrame.borderLeft - edgeFrame.borderRight) / 2;
-            icy = ocy + (edgeFrame.borderTop - edgeFrame.borderBottom) / 2;
-            ihw = ohw - (edgeFrame.borderLeft + edgeFrame.borderRight) / 2;
-            ihh = ohh - (edgeFrame.borderTop + edgeFrame.borderBottom) / 2;
-            hasInv = ihw > 0 && ihh > 0;
-            if (hasInv) {
-                innerLeft = icx - ihw;
-                innerRight = icx + ihw;
-                innerTop = icy - ihh;
-                innerBottom = icy + ihh;
-            }
-        }
+        const fg = frameGeom;
+        const hasInv = fg.hasInv;
+        const icx = fg.icx;
+        const icy = fg.icy;
+        const ihw = fg.ihw;
+        const ihh = fg.ihh;
+        const innerLeft = hasInv ? icx - ihw : -1e9;
+        const innerRight = hasInv ? icx + ihw : 1e9;
+        const innerTop = hasInv ? icy - ihh : -1e9;
+        const innerBottom = hasInv ? icy + ihh : 1e9;
 
         const out = [];
         const shapes = [];
@@ -337,12 +374,8 @@ ShaderEffect {
         return out;
     }
 
-    // ------------------------------------------------------------------ uniforms
-    property real itemWidth: width
-    property real itemHeight: height
-    property real smoothing: group.smoothing
-
-    property int rectCount: shapeInfo.length
+    // ------------------------------------------------------------ shader data
+    readonly property real smoothing: group.smoothing
     property var panelVecs: buildPanelVecs()
 
     function buildPanelVecs(): var {
@@ -364,89 +397,8 @@ ShaderEffect {
         return vecs;
     }
 
-    property vector4d pd0: panelVecs[0]
-    property vector4d pd1: panelVecs[1]
-    property vector4d pd2: panelVecs[2]
-    property vector4d pd3: panelVecs[3]
-    property vector4d pd4: panelVecs[4]
-    property vector4d pd5: panelVecs[5]
-    property vector4d pd6: panelVecs[6]
-    property vector4d pd7: panelVecs[7]
-    property vector4d pd8: panelVecs[8]
-    property vector4d pd9: panelVecs[9]
-    property vector4d pd10: panelVecs[10]
-    property vector4d pd11: panelVecs[11]
-    property vector4d pd12: panelVecs[12]
-    property vector4d pd13: panelVecs[13]
-    property vector4d pd14: panelVecs[14]
-    property vector4d pd15: panelVecs[15]
-    property vector4d pd16: panelVecs[16]
-    property vector4d pd17: panelVecs[17]
-    property vector4d pd18: panelVecs[18]
-    property vector4d pd19: panelVecs[19]
-    property vector4d pd20: panelVecs[20]
-    property vector4d pd21: panelVecs[21]
-    property vector4d pd22: panelVecs[22]
-    property vector4d pd23: panelVecs[23]
-    property vector4d pd24: panelVecs[24]
-    property vector4d pd25: panelVecs[25]
-    property vector4d pd26: panelVecs[26]
-    property vector4d pd27: panelVecs[27]
-    property vector4d pd28: panelVecs[28]
-    property vector4d pd29: panelVecs[29]
-    property vector4d pd30: panelVecs[30]
-    property vector4d pd31: panelVecs[31]
-    property vector4d pd32: panelVecs[32]
-    property vector4d pd33: panelVecs[33]
-    property vector4d pd34: panelVecs[34]
-    property vector4d pd35: panelVecs[35]
-    property vector4d pd36: panelVecs[36]
-    property vector4d pd37: panelVecs[37]
-    property vector4d pd38: panelVecs[38]
-    property vector4d pd39: panelVecs[39]
-    property vector4d pd40: panelVecs[40]
-    property vector4d pd41: panelVecs[41]
-    property vector4d pd42: panelVecs[42]
-    property vector4d pd43: panelVecs[43]
-    property vector4d pd44: panelVecs[44]
-    property vector4d pd45: panelVecs[45]
-    property vector4d pd46: panelVecs[46]
-    property vector4d pd47: panelVecs[47]
-    property vector4d pd48: panelVecs[48]
-    property vector4d pd49: panelVecs[49]
-    property vector4d pd50: panelVecs[50]
-    property vector4d pd51: panelVecs[51]
-    property vector4d pd52: panelVecs[52]
-    property vector4d pd53: panelVecs[53]
-    property vector4d pd54: panelVecs[54]
-    property vector4d pd55: panelVecs[55]
-    property vector4d pd56: panelVecs[56]
-    property vector4d pd57: panelVecs[57]
-    property vector4d pd58: panelVecs[58]
-    property vector4d pd59: panelVecs[59]
-    property vector4d pd60: panelVecs[60]
-    property vector4d pd61: panelVecs[61]
-    property vector4d pd62: panelVecs[62]
-    property vector4d pd63: panelVecs[63]
-    property vector4d pd64: panelVecs[64]
-    property vector4d pd65: panelVecs[65]
-    property vector4d pd66: panelVecs[66]
-    property vector4d pd67: panelVecs[67]
-    property vector4d pd68: panelVecs[68]
-    property vector4d pd69: panelVecs[69]
-    property vector4d pd70: panelVecs[70]
-    property vector4d pd71: panelVecs[71]
-    property vector4d pd72: panelVecs[72]
-    property vector4d pd73: panelVecs[73]
-    property vector4d pd74: panelVecs[74]
-    property vector4d pd75: panelVecs[75]
-    property vector4d pd76: panelVecs[76]
-    property vector4d pd77: panelVecs[77]
-    property vector4d pd78: panelVecs[78]
-    property vector4d pd79: panelVecs[79]
 
     property var windowList: buildWindowList()
-    property int windowCount: windowList.length
     property var windowVecs: buildWindowVecs()
 
     function buildWindowList(): var {
@@ -511,52 +463,22 @@ ShaderEffect {
         return vecs;
     }
 
-    property vector4d wd0: windowVecs[0]
-    property vector4d wd1: windowVecs[1]
-    property vector4d wd2: windowVecs[2]
-    property vector4d wd3: windowVecs[3]
-    property vector4d wd4: windowVecs[4]
-    property vector4d wd5: windowVecs[5]
-    property vector4d wd6: windowVecs[6]
-    property vector4d wd7: windowVecs[7]
-    property vector4d wd8: windowVecs[8]
-    property vector4d wd9: windowVecs[9]
-    property vector4d wd10: windowVecs[10]
-    property vector4d wd11: windowVecs[11]
-    property vector4d wd12: windowVecs[12]
-    property vector4d wd13: windowVecs[13]
-    property vector4d wd14: windowVecs[14]
-    property vector4d wd15: windowVecs[15]
-    property vector4d wd16: windowVecs[16]
-    property vector4d wd17: windowVecs[17]
-    property vector4d wd18: windowVecs[18]
-    property vector4d wd19: windowVecs[19]
-    property vector4d wd20: windowVecs[20]
-    property vector4d wd21: windowVecs[21]
-    property vector4d wd22: windowVecs[22]
-    property vector4d wd23: windowVecs[23]
-    property vector4d wd24: windowVecs[24]
-    property vector4d wd25: windowVecs[25]
-    property vector4d wd26: windowVecs[26]
-    property vector4d wd27: windowVecs[27]
-    property vector4d wd28: windowVecs[28]
-    property vector4d wd29: windowVecs[29]
-    property vector4d wd30: windowVecs[30]
-    property vector4d wd31: windowVecs[31]
 
     // Border colours as straight RGBA vec4s (vector4d avoids QColor's
     // premultiplication; the names must match the shader's uniform block).
-    property vector4d bandColor: Qt.vector4d(surfaceColour.r, surfaceColour.g, surfaceColour.b, 1)
-    property vector4d activeColor: Qt.vector4d(activeBorderColour.r, activeBorderColour.g, activeBorderColour.b, activeBorderColour.a)
-    property vector4d inactiveColor: Qt.vector4d(inactiveBorderColour.r, inactiveBorderColour.g, inactiveBorderColour.b, inactiveBorderColour.a)
+    readonly property vector4d bandColor: Qt.vector4d(surfaceColour.r, surfaceColour.g, surfaceColour.b, 1)
+    readonly property vector4d bgFallback: Qt.vector4d(backgroundFallbackColour.r, backgroundFallbackColour.g, backgroundFallbackColour.b, 1)
+    readonly property vector4d activeColor: Qt.vector4d(activeBorderColour.r, activeBorderColour.g, activeBorderColour.b, activeBorderColour.a)
+    readonly property vector4d inactiveColor: Qt.vector4d(inactiveBorderColour.r, inactiveBorderColour.g, inactiveBorderColour.b, inactiveBorderColour.a)
 
-    // Bounding box (minX, minY, maxX, maxY) of every popup shape dilated by the band
-    // and fillet reach, so the fragment shader can reject most pixels immediately.
-    property vector4d popupBounds: {
+    // Bounding box (minX, minY, maxX, maxY) of every popup shape dilated by the
+    // ring, background gap and fillet reach, so the fragment shader can reject most
+    // pixels immediately.
+    readonly property vector4d popupBounds: {
         const info = shapeInfo;
         if (info.length === 0)
             return Qt.vector4d(0, 0, -1, -1);
-        const pad = thickness + Math.max(smoothing, filletRadius) + 4;
+        const pad = thickness + gap + Math.max(smoothing, filletRadius) + 4;
         let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
         for (let i = 0; i < info.length; i++) {
             const r = info[i];
@@ -570,7 +492,7 @@ ShaderEffect {
         return Qt.vector4d(x0, y0, x1, y1);
     }
 
-    readonly property bool activeBend: bendEnabled && thickness > 0.5 && roundingScale > 0 && rectCount > 0
+    readonly property bool activeBend: bendEnabled && thickness > 0.5 && roundingScale > 0 && shapeInfo.length > 0
 
     // Hyprland emits no IPC event for floating-window moves/resizes (and Quickshell's
     // lastIpcObject only refreshes on a sparse set of events), so poll the toplevel
@@ -582,10 +504,175 @@ ShaderEffect {
         onTriggered: Hyprland.refreshToplevels()
     }
 
-    // ------------------------------------------------------------------ shaders
-    visible: activeBend
-    vertexShader: Shaders.passthrough
-    fragmentShader: Qt.resolvedUrl(Quickshell.shellPath("modules/drawers/shaders/windowbend.frag.qsb"))
+    // --------------------------------------------- re-drawn desktop background
+    // Hidden copy of this screen's wallpaper, sampled by the shader to re-draw the
+    // background between the border ring and the bent windows. Matches the background
+    // layer's Wallpaper (same Visual component) so the patch blends seamlessly.
+    // Only loaded for the background pass (mode 0).
+    Loader {
+        id: backgroundLoader
+
+        anchors.fill: parent
+        active: root.mode === 0
+
+        sourceComponent: Visual {
+            anchors.fill: parent
+            source: Wallpapers.current
+            playing: false
+            animate: false
+        }
+    }
+
+    ShaderEffectSource {
+        id: backgroundCapture
+
+        sourceItem: backgroundLoader.item
+        hideSource: true
+        live: true
+        recursive: false
+    }
+
+    // ------------------------------------------------------------------ shader
+    ShaderEffect {
+        id: effect
+
+        anchors.fill: parent
+        visible: root.activeBend
+        vertexShader: Shaders.passthrough
+        fragmentShader: Qt.resolvedUrl(Quickshell.shellPath("modules/drawers/shaders/windowbend.frag.qsb"))
+
+        // Uniform block members (names must match windowbend.frag).
+        property real itemWidth: root.width
+        property real itemHeight: root.height
+        property real thickness: root.thickness
+        property real gap: root.gap
+        property real smoothing: root.smoothing
+        property real filletRadius: root.filletRadius
+        property real strokeWidth: root.strokeWidth
+        property int rectCount: root.shapeInfo.length
+        property int windowCount: root.windowList.length
+        property int mode: root.mode
+        property vector4d bandColor: root.bandColor
+        property vector4d bgFallback: root.bgFallback
+        property vector4d activeColor: root.activeColor
+        property vector4d inactiveColor: root.inactiveColor
+        property vector4d popupBounds: root.popupBounds
+        property vector4d frameRect: root.frameRect
+        property vector4d frameProps: root.frameProps
+        property Item backgroundTexture: backgroundCapture
+        property vector4d pd0: root.panelVecs[0]
+        property vector4d pd1: root.panelVecs[1]
+        property vector4d pd2: root.panelVecs[2]
+        property vector4d pd3: root.panelVecs[3]
+        property vector4d pd4: root.panelVecs[4]
+        property vector4d pd5: root.panelVecs[5]
+        property vector4d pd6: root.panelVecs[6]
+        property vector4d pd7: root.panelVecs[7]
+        property vector4d pd8: root.panelVecs[8]
+        property vector4d pd9: root.panelVecs[9]
+        property vector4d pd10: root.panelVecs[10]
+        property vector4d pd11: root.panelVecs[11]
+        property vector4d pd12: root.panelVecs[12]
+        property vector4d pd13: root.panelVecs[13]
+        property vector4d pd14: root.panelVecs[14]
+        property vector4d pd15: root.panelVecs[15]
+        property vector4d pd16: root.panelVecs[16]
+        property vector4d pd17: root.panelVecs[17]
+        property vector4d pd18: root.panelVecs[18]
+        property vector4d pd19: root.panelVecs[19]
+        property vector4d pd20: root.panelVecs[20]
+        property vector4d pd21: root.panelVecs[21]
+        property vector4d pd22: root.panelVecs[22]
+        property vector4d pd23: root.panelVecs[23]
+        property vector4d pd24: root.panelVecs[24]
+        property vector4d pd25: root.panelVecs[25]
+        property vector4d pd26: root.panelVecs[26]
+        property vector4d pd27: root.panelVecs[27]
+        property vector4d pd28: root.panelVecs[28]
+        property vector4d pd29: root.panelVecs[29]
+        property vector4d pd30: root.panelVecs[30]
+        property vector4d pd31: root.panelVecs[31]
+        property vector4d pd32: root.panelVecs[32]
+        property vector4d pd33: root.panelVecs[33]
+        property vector4d pd34: root.panelVecs[34]
+        property vector4d pd35: root.panelVecs[35]
+        property vector4d pd36: root.panelVecs[36]
+        property vector4d pd37: root.panelVecs[37]
+        property vector4d pd38: root.panelVecs[38]
+        property vector4d pd39: root.panelVecs[39]
+        property vector4d pd40: root.panelVecs[40]
+        property vector4d pd41: root.panelVecs[41]
+        property vector4d pd42: root.panelVecs[42]
+        property vector4d pd43: root.panelVecs[43]
+        property vector4d pd44: root.panelVecs[44]
+        property vector4d pd45: root.panelVecs[45]
+        property vector4d pd46: root.panelVecs[46]
+        property vector4d pd47: root.panelVecs[47]
+        property vector4d pd48: root.panelVecs[48]
+        property vector4d pd49: root.panelVecs[49]
+        property vector4d pd50: root.panelVecs[50]
+        property vector4d pd51: root.panelVecs[51]
+        property vector4d pd52: root.panelVecs[52]
+        property vector4d pd53: root.panelVecs[53]
+        property vector4d pd54: root.panelVecs[54]
+        property vector4d pd55: root.panelVecs[55]
+        property vector4d pd56: root.panelVecs[56]
+        property vector4d pd57: root.panelVecs[57]
+        property vector4d pd58: root.panelVecs[58]
+        property vector4d pd59: root.panelVecs[59]
+        property vector4d pd60: root.panelVecs[60]
+        property vector4d pd61: root.panelVecs[61]
+        property vector4d pd62: root.panelVecs[62]
+        property vector4d pd63: root.panelVecs[63]
+        property vector4d pd64: root.panelVecs[64]
+        property vector4d pd65: root.panelVecs[65]
+        property vector4d pd66: root.panelVecs[66]
+        property vector4d pd67: root.panelVecs[67]
+        property vector4d pd68: root.panelVecs[68]
+        property vector4d pd69: root.panelVecs[69]
+        property vector4d pd70: root.panelVecs[70]
+        property vector4d pd71: root.panelVecs[71]
+        property vector4d pd72: root.panelVecs[72]
+        property vector4d pd73: root.panelVecs[73]
+        property vector4d pd74: root.panelVecs[74]
+        property vector4d pd75: root.panelVecs[75]
+        property vector4d pd76: root.panelVecs[76]
+        property vector4d pd77: root.panelVecs[77]
+        property vector4d pd78: root.panelVecs[78]
+        property vector4d pd79: root.panelVecs[79]
+        property vector4d wd0: root.windowVecs[0]
+        property vector4d wd1: root.windowVecs[1]
+        property vector4d wd2: root.windowVecs[2]
+        property vector4d wd3: root.windowVecs[3]
+        property vector4d wd4: root.windowVecs[4]
+        property vector4d wd5: root.windowVecs[5]
+        property vector4d wd6: root.windowVecs[6]
+        property vector4d wd7: root.windowVecs[7]
+        property vector4d wd8: root.windowVecs[8]
+        property vector4d wd9: root.windowVecs[9]
+        property vector4d wd10: root.windowVecs[10]
+        property vector4d wd11: root.windowVecs[11]
+        property vector4d wd12: root.windowVecs[12]
+        property vector4d wd13: root.windowVecs[13]
+        property vector4d wd14: root.windowVecs[14]
+        property vector4d wd15: root.windowVecs[15]
+        property vector4d wd16: root.windowVecs[16]
+        property vector4d wd17: root.windowVecs[17]
+        property vector4d wd18: root.windowVecs[18]
+        property vector4d wd19: root.windowVecs[19]
+        property vector4d wd20: root.windowVecs[20]
+        property vector4d wd21: root.windowVecs[21]
+        property vector4d wd22: root.windowVecs[22]
+        property vector4d wd23: root.windowVecs[23]
+        property vector4d wd24: root.windowVecs[24]
+        property vector4d wd25: root.windowVecs[25]
+        property vector4d wd26: root.windowVecs[26]
+        property vector4d wd27: root.windowVecs[27]
+        property vector4d wd28: root.windowVecs[28]
+        property vector4d wd29: root.windowVecs[29]
+        property vector4d wd30: root.windowVecs[30]
+        property vector4d wd31: root.windowVecs[31]
+    }
 
     // ----------------------------------------------------------- user tunables
     FileView {

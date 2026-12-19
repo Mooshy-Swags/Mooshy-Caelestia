@@ -3,10 +3,17 @@
 This directory is a **QML-only fork** of `caelestia-shell` v2.6.0 with these customisations:
 
 1. **Window bend** (`modules/drawers/WindowBend.qml`, `modules/drawers/shaders/windowbend.frag[.qsb]`,
-   hunks in `modules/drawers/ContentWindow.qml`): re-draws the drawers' border around each popup
-   over application windows and bends the windows' outlines away from it, tracing the focus border
-   along the bend. Tunables: `~/.config/caelestia/window-bend.json`
-   (`{"enabled": true, "thickness": 10, "filletRadius": 20, "strokeWidth": 2}`).
+   hunks in `modules/drawers/ContentWindow.qml`): mirrors the outer-edge arrangement around each
+   popup — the same border ring as the screen edge (`border.thickness`), then a re-drawn copy of the
+   desktop background filling the outer-edge gap width (`general:gaps_out`), then the windows bent
+   away around that edge with their focus-highlight border traced along the outer edge of the
+   re-drawn background. The popup silhouette includes the blob's base fillet where a popup attaches
+   to the outer edge frame, so the ring and the bent-window gap merge into the outer border with the
+   same curvature as the stock blob. Tunables: `~/.config/caelestia/window-bend.json`
+   (`{"enabled": true, "thickness": 10, "gap": 20, "filletRadius": 20, "strokeWidth": 2}`).
+   Layering: the ring is drawn in the drawers blob layer (so its shadow falls onto the background
+   patch and windows); the background patch + focus highlights are drawn in a layer below the scrim
+   with their own shadow (giving the bent window edge depth).
 2. **Standalone media page** (`modules/media/Wrapper.qml`, hunks in `components/ScreenState.qml`,
    `daemons/Shortcuts.qml`, `modules/drawers/{ContentWindow,Interactions,Panels,Regions}.qml`,
    `modules/dashboard/Content.qml`, `modules/nexus/pages/panels/DashboardPanel.qml`):
@@ -233,10 +240,15 @@ and for updating by hand.
 - Window silhouettes use Hyprland's global `general:border_size` and `decoration:rounding`
   (circular corners, `rounding_power = 2`). Per-window `border_size` / `no_rounding` rules and
   superellipse rounding (`rounding_power != 2`) are not reflected in the bent outline/stroke.
-- The band follows the popup union only; it does not include the outer frame's merge/sink terms.
-  With the default border thickness (10) vs smoothing (20) the band covers that junction; if you
-  set `border.thickness` below roughly `0.29 * border.smoothing` the band may not exactly match
-  the rendered blob where a popup meets the outer frame.
+- The popup silhouette mirrors `blob.frag`'s panel union plus the `smin` merge with the outer frame
+  inner rounded rect (which forms the base fillet where a popup attaches to the outer edge). The
+  frame's `sink` term is omitted: it is zero for panels resting flush against the inner edge, and
+  only differs while a panel is animating across the border strip itself.
+- The gap between the ring and the bent windows is filled by re-drawing the wallpaper
+  (`Wallpapers.current` via the `Caelestia.Multimedia` `Visual` with `playing: false`). Video /
+  animated wallpapers therefore show a still frame in that gap; static image wallpapers match the
+  background pixel-for-pixel. If the wallpaper is a solid colour or the copy is unavailable the
+  shader falls back to Hyprland's `misc:background_color`.
 - Hyprland emits no IPC event for floating-window moves/resizes, so `WindowBend` polls
   `Hyprland.refreshToplevels()` every 50 ms while a popup is open; the bend can lag up to ~50 ms
   behind a dragged/resizing floating window, and Hyprland animates windows toward the reported

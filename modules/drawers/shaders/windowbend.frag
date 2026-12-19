@@ -3,9 +3,11 @@
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 
-// Window bend effect: re-draws the drawers' border around every popup blob and
-// bends the outlines of the windows below away from the popup, with the same
-// border (thickness, smoothing, colour) as the outer edge frame.
+// Window bend effect: mirrors the outer-edge border arrangement around every popup.
+// Around a popup edge: the same border ring as the outer screen edge (thickness,
+// colour, rounding, smoothing), then re-drawn desktop background (the wallpaper, for
+// the same width as the outer-edge gap), then the windows bent away around it, with
+// their focus border highlight tracing the outer edge of the re-drawn background.
 //
 // Keep the uniform block in sync with WindowBend.qml.
 //
@@ -20,16 +22,21 @@ layout(std140, binding = 0) uniform buf {
     float qt_Opacity;
     float itemWidth;
     float itemHeight;
-    float thickness;      // border thickness of the band around popups
+    float thickness;      // outer-edge border thickness (the ring around popups)
+    float gap;            // outer-edge gap: width of re-drawn background around the ring
     float smoothing;      // blob group smoothing (k), used for the popup union
     float filletRadius;   // fillet radius where a window's outline bends away
     float strokeWidth;    // width of the focus highlight traced along the bend
     int rectCount;        // popup blob rect count (<= 16)
     int windowCount;      // bent window count (<= 16)
-    vec4 bandColor;       // rgb of the border colour (same as the outer edge border)
+    int mode;             // 0 = re-drawn background + focus highlight, 1 = border ring
+    vec4 bandColor;       // colour of the outer-edge border (surface colour)
+    vec4 bgFallback;      // background colour used when the wallpaper texture is empty
     vec4 activeColor;     // rgba of the focused window's border
     vec4 inactiveColor;   // rgba of an unfocused window's border
-    vec4 popupBounds;     // minX, minY, maxX, maxY of the popup union + thickness + fillet
+    vec4 popupBounds;     // minX, minY, maxX, maxY of the popup union + cut reach
+    vec4 frameRect;       // outer-edge frame inner rect: cx, cy, halfW, halfH
+    vec4 frameProps;      // x = inner rounding radius, y = frame present (1/0)
     vec4 pd0;
     vec4 pd1;
     vec4 pd2;
@@ -144,6 +151,9 @@ layout(std140, binding = 0) uniform buf {
     vec4 wd31;
 };
 
+// A copy of the desktop background (modules/background Wallpaper) for this screen.
+layout(binding = 1) uniform sampler2D backgroundTexture;
+
 float sdRoundedBox(vec2 p, vec2 center, vec2 halfSize, float radius) {
     vec2 d = abs(p - center) - halfSize + vec2(radius);
     return length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - radius;
@@ -169,7 +179,7 @@ float smin(float a, float b, float k) {
 // correction, AABB early-out).
 float panelDist(vec2 pixel, vec4 rect, vec4 props, vec4 invDm, vec4 sh, vec4 radii) {
     vec2 center = rect.xy + props.yz;
-    vec2 extent = sh.xy + vec2(thickness + max(smoothing, filletRadius) * 2.0 + 2.0);
+    vec2 extent = sh.xy + vec2(thickness + gap + max(smoothing, filletRadius) * 2.0 + 2.0);
     if (abs(pixel.x - center.x) > extent.x || abs(pixel.y - center.y) > extent.y)
         return 1e10;
 
@@ -186,7 +196,8 @@ float coverage(float d) {
 
 // Merged SDF of the popup blob shapes: same rounded-box evaluation, deformation,
 // minimum-eigenvalue correction, pairwise smooth min and exclusion masks as
-// blob.frag, so that the offset band and fillets track the rendered popup contour.
+// blob.frag, so that the offset ring / background gap / fillets track the rendered
+// popup contour.
 float popupSdf(vec2 pixel) {
     float dArr[16];
     float mArr[16];
@@ -311,17 +322,18 @@ float popupSdf(vec2 pixel) {
 
 // Window silhouette SDF and bent cut-out SDF for one window.
 // rect = (cx, cy, hw, hh) of the silhouette (content rect + compositor border),
-// props = (radius, focused, 0, 0). The cut region is smin(band, outside-of-window):
-// the same circular fillet the outer edge frame uses where it joins a popup.
-vec2 windowEval(float dBand, vec2 pixel, vec4 rect, vec4 props) {
+// props = (radius, focused, 0, 0). dCut = distance outside the cut boundary (the
+// outer edge of the re-drawn background). The cut region is smin(dCut, outside-of-
+// window): the same circular fillet the outer edge frame uses where it joins a popup.
+vec2 windowEval(float dCut, vec2 pixel, vec4 rect, vec4 props) {
     float wr = min(props.x, min(rect.z, rect.w));
     float dS = sdRoundedBox(pixel, rect.xy, rect.zw, wr);
     float dH = 1e10;
     if (dS <= filletRadius + 2.0) {
-        if (dBand >= filletRadius)
+        if (dCut >= filletRadius)
             dH = -dS;
         else
-            dH = smin(dBand, -dS, filletRadius);
+            dH = smin(dCut, -dS, filletRadius);
     }
     return vec2(dS, dH);
 }
@@ -330,16 +342,44 @@ void main() {
     vec2 pixel = qt_TexCoord0 * vec2(itemWidth, itemHeight);
 
     // Cheap rejection for the majority of the screen: nothing is drawn outside
-    // the popups + band + fillet reach.
+    // the popups + ring + gap + fillet reach.
     if (pixel.x < popupBounds.x || pixel.x > popupBounds.z || pixel.y < popupBounds.y || pixel.y > popupBounds.w) {
         fragColor = vec4(0.0);
         return;
     }
 
-    // The band is the popup union thickened by the outer-edge border thickness,
-    // i.e. the same border that is drawn along the outer edge of the screen.
-    float dBand = popupSdf(pixel) - thickness;
-    if (dBand > filletRadius + 1.0) {
+    // Popup silhouette, matching blob.frag's mergedSdf near the popup. The outer-edge
+    // frame (inverted border ring) is smooth-unioned with the panels by blob.frag with
+    // radius `smoothing`, which creates the curved base where a popup attaches to the
+    // outer edge. The frame is a full-screen ring, so its raw SDF must not drive the
+    // ring/gap along the whole screen edge: the frame term only participates where the
+    // blend actually happens (popupDist < smoothing). Beyond that, the distance to the
+    // attached popup is min(distance to panel, distance to the tangent point where the
+    // base fillet meets the frame inner edge).
+    float popupDist = popupSdf(pixel);
+    float kSmooth = smoothing;
+    float frameDist = frameProps.y > 0.5 ? -sdRoundedBox(pixel, frameRect.xy, frameRect.zw, frameProps.x) : 1e6;
+    float dM;
+    if (popupDist < kSmooth)
+        dM = smin(popupDist, frameDist, kSmooth);
+    else
+        dM = min(popupDist, length(vec2(popupDist - kSmooth, frameDist)));
+
+    // dRing: outer-edge border ring around the popup (same thickness/colour as the
+    // screen-edge frame). dCut: outer edge of the re-drawn background, one outer-edge
+    // gap further out; the windows bend away from there.
+    float dRing = dM - thickness;
+
+    // Border ring pass (rendered in the popup/blob layer above, so its shadow falls
+    // onto the re-drawn background and the windows, like the outer edge border).
+    if (mode == 1) {
+        float ringA = coverage(dRing);
+        fragColor = vec4(bandColor.rgb * ringA, ringA) * qt_Opacity;
+        return;
+    }
+
+    float dCut = dM - (thickness + gap);
+    if (dCut > filletRadius + 1.0) {
         fragColor = vec4(0.0);
         return;
     }
@@ -349,105 +389,105 @@ void main() {
     float fArr[16];
     vec2 wv;
     if (windowCount > 0) {
-        wv = windowEval(dBand, pixel, wd0, wd1);
+        wv = windowEval(dCut, pixel, wd0, wd1);
         dSArr[0] = wv.x; dHArr[0] = wv.y; fArr[0] = wd1.y;
     } else {
         dSArr[0] = 1e10; dHArr[0] = 1e10; fArr[0] = 0.0;
     }
     if (windowCount > 1) {
-        wv = windowEval(dBand, pixel, wd2, wd3);
+        wv = windowEval(dCut, pixel, wd2, wd3);
         dSArr[1] = wv.x; dHArr[1] = wv.y; fArr[1] = wd3.y;
     } else {
         dSArr[1] = 1e10; dHArr[1] = 1e10; fArr[1] = 0.0;
     }
     if (windowCount > 2) {
-        wv = windowEval(dBand, pixel, wd4, wd5);
+        wv = windowEval(dCut, pixel, wd4, wd5);
         dSArr[2] = wv.x; dHArr[2] = wv.y; fArr[2] = wd5.y;
     } else {
         dSArr[2] = 1e10; dHArr[2] = 1e10; fArr[2] = 0.0;
     }
     if (windowCount > 3) {
-        wv = windowEval(dBand, pixel, wd6, wd7);
+        wv = windowEval(dCut, pixel, wd6, wd7);
         dSArr[3] = wv.x; dHArr[3] = wv.y; fArr[3] = wd7.y;
     } else {
         dSArr[3] = 1e10; dHArr[3] = 1e10; fArr[3] = 0.0;
     }
     if (windowCount > 4) {
-        wv = windowEval(dBand, pixel, wd8, wd9);
+        wv = windowEval(dCut, pixel, wd8, wd9);
         dSArr[4] = wv.x; dHArr[4] = wv.y; fArr[4] = wd9.y;
     } else {
         dSArr[4] = 1e10; dHArr[4] = 1e10; fArr[4] = 0.0;
     }
     if (windowCount > 5) {
-        wv = windowEval(dBand, pixel, wd10, wd11);
+        wv = windowEval(dCut, pixel, wd10, wd11);
         dSArr[5] = wv.x; dHArr[5] = wv.y; fArr[5] = wd11.y;
     } else {
         dSArr[5] = 1e10; dHArr[5] = 1e10; fArr[5] = 0.0;
     }
     if (windowCount > 6) {
-        wv = windowEval(dBand, pixel, wd12, wd13);
+        wv = windowEval(dCut, pixel, wd12, wd13);
         dSArr[6] = wv.x; dHArr[6] = wv.y; fArr[6] = wd13.y;
     } else {
         dSArr[6] = 1e10; dHArr[6] = 1e10; fArr[6] = 0.0;
     }
     if (windowCount > 7) {
-        wv = windowEval(dBand, pixel, wd14, wd15);
+        wv = windowEval(dCut, pixel, wd14, wd15);
         dSArr[7] = wv.x; dHArr[7] = wv.y; fArr[7] = wd15.y;
     } else {
         dSArr[7] = 1e10; dHArr[7] = 1e10; fArr[7] = 0.0;
     }
     if (windowCount > 8) {
-        wv = windowEval(dBand, pixel, wd16, wd17);
+        wv = windowEval(dCut, pixel, wd16, wd17);
         dSArr[8] = wv.x; dHArr[8] = wv.y; fArr[8] = wd17.y;
     } else {
         dSArr[8] = 1e10; dHArr[8] = 1e10; fArr[8] = 0.0;
     }
     if (windowCount > 9) {
-        wv = windowEval(dBand, pixel, wd18, wd19);
+        wv = windowEval(dCut, pixel, wd18, wd19);
         dSArr[9] = wv.x; dHArr[9] = wv.y; fArr[9] = wd19.y;
     } else {
         dSArr[9] = 1e10; dHArr[9] = 1e10; fArr[9] = 0.0;
     }
     if (windowCount > 10) {
-        wv = windowEval(dBand, pixel, wd20, wd21);
+        wv = windowEval(dCut, pixel, wd20, wd21);
         dSArr[10] = wv.x; dHArr[10] = wv.y; fArr[10] = wd21.y;
     } else {
         dSArr[10] = 1e10; dHArr[10] = 1e10; fArr[10] = 0.0;
     }
     if (windowCount > 11) {
-        wv = windowEval(dBand, pixel, wd22, wd23);
+        wv = windowEval(dCut, pixel, wd22, wd23);
         dSArr[11] = wv.x; dHArr[11] = wv.y; fArr[11] = wd23.y;
     } else {
         dSArr[11] = 1e10; dHArr[11] = 1e10; fArr[11] = 0.0;
     }
     if (windowCount > 12) {
-        wv = windowEval(dBand, pixel, wd24, wd25);
+        wv = windowEval(dCut, pixel, wd24, wd25);
         dSArr[12] = wv.x; dHArr[12] = wv.y; fArr[12] = wd25.y;
     } else {
         dSArr[12] = 1e10; dHArr[12] = 1e10; fArr[12] = 0.0;
     }
     if (windowCount > 13) {
-        wv = windowEval(dBand, pixel, wd26, wd27);
+        wv = windowEval(dCut, pixel, wd26, wd27);
         dSArr[13] = wv.x; dHArr[13] = wv.y; fArr[13] = wd27.y;
     } else {
         dSArr[13] = 1e10; dHArr[13] = 1e10; fArr[13] = 0.0;
     }
     if (windowCount > 14) {
-        wv = windowEval(dBand, pixel, wd28, wd29);
+        wv = windowEval(dCut, pixel, wd28, wd29);
         dSArr[14] = wv.x; dHArr[14] = wv.y; fArr[14] = wd29.y;
     } else {
         dSArr[14] = 1e10; dHArr[14] = 1e10; fArr[14] = 0.0;
     }
     if (windowCount > 15) {
-        wv = windowEval(dBand, pixel, wd30, wd31);
+        wv = windowEval(dCut, pixel, wd30, wd31);
         dSArr[15] = wv.x; dHArr[15] = wv.y; fArr[15] = wd31.y;
     } else {
         dSArr[15] = 1e10; dHArr[15] = 1e10; fArr[15] = 0.0;
     }
 
     // Occlusion: occlArr[i] is the smallest silhouette distance of the windows
-    // drawn above window i (windows are ordered bottom to top), clamped to 0.
-    // A lower window may only bend/outline pixels not covered by a higher one.
+    // drawn above window i (windows are ordered bottom to top). A lower window may
+    // only bend/outline pixels not covered by a higher one.
     float occlArr[16];
     for (int i = 0; i < 16; i++)
         occlArr[i] = 1e10;
@@ -457,25 +497,28 @@ void main() {
         above = min(above, dSArr[i]);
     }
 
-    float material = dBand;
+    // Region of the windows cut away around the popup; it is re-drawn as desktop
+    // background (the wallpaper) outside the border ring.
+    float material = 1e10;
     for (int i = 0; i < 16; i++) {
         if (dHArr[i] >= 1e9 || occlArr[i] <= 0.0)
             continue;
         material = min(material, max(dSArr[i], dHArr[i]));
     }
 
-    float a = coverage(material);
-    vec3 color = bandColor.rgb;
-    vec4 outCol = vec4(color * a, a);
+    float bgA = coverage(material);
+    vec4 bgTex = texture(backgroundTexture, qt_TexCoord0);
+    vec3 bgCol = bgFallback.rgb * (1.0 - bgTex.a) + bgTex.rgb;
+    vec4 outCol = vec4(bgCol * bgA, bgA);
 
     // Focus highlight: trace the border width on the visible side of each bent
-    // window outline, limited to the bend region so untouched window edges keep
-    // their compositor-drawn border, and kept off the window's own border band
-    // (dS > -strokeWidth) so the compositor border is not alpha-blended twice.
+    // window outline (the outer edge of the re-drawn background), limited to the
+    // bend region so untouched window edges keep their compositor-drawn border, and
+    // kept off the window's own border band so it is not alpha-blended twice.
     for (int i = 0; i < 16; i++) {
         if (dHArr[i] >= 1e9 || occlArr[i] <= 0.0)
             continue;
-        float strip = max(max(dHArr[i] - strokeWidth, -dHArr[i]), max(dSArr[i] + strokeWidth, dBand - filletRadius));
+        float strip = max(max(dHArr[i] - strokeWidth, -dHArr[i]), max(dSArr[i] + strokeWidth, dCut - filletRadius));
         float s = coverage(strip);
         if (s > 0.0) {
             vec4 c = fArr[i] > 0.5 ? activeColor : inactiveColor;
