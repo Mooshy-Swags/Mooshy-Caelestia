@@ -469,13 +469,18 @@ ShaderEffect {
             const size = ipc.size;
             if (!at || !size || !(size[0] > 0) || !(size[1] > 0))
                 continue;
+            // focusHistoryID 0 is the most recently focused window (the active one). Prefer
+            // it over `activated`: Quickshell only sets `activated` from activewindowv2
+            // events, so it stays false for windows that already existed when the shell
+            // (re)started until the next focus change.
+            const focusId = typeof ipc.focusHistoryID === "number" && ipc.focusHistoryID >= 0 ? ipc.focusHistoryID : 1e6;
             out.push({
                 cx: at[0] - screen.x + size[0] / 2,
                 cy: at[1] - screen.y + size[1] / 2,
                 hw: size[0] / 2,
                 hh: size[1] / 2,
-                focused: t.activated === true,
-                order: typeof ipc.focusHistoryID === "number" && ipc.focusHistoryID >= 0 ? ipc.focusHistoryID : 1e6
+                focused: focusId === 0 || t.activated === true,
+                order: focusId
             });
         }
         // Bottom to top: Hyprland's focusHistoryID is 0 for the most recently focused.

@@ -241,7 +241,10 @@ and for updating by hand.
   `Hyprland.refreshToplevels()` every 50 ms while a popup is open; the bend can lag up to ~50 ms
   behind a dragged/resizing floating window, and Hyprland animates windows toward the reported
   `at`/`size` goal rects.
-- Window positions come from the visible workspace (and the monitor's active special workspace);
+- Focus is taken from Hyprland's `focusHistoryID` (0 = most recently focused) rather than
+  Quickshell's `activated`, which stays false for windows that existed when the shell started.
+- Per-window rules and non-default `general:border_size`/`decoration:rounding` changes are picked
+  up from `hyprctl getoption` at startup and on Hyprland config reload only.
 
 ## Rollback at any time
 
