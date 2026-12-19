@@ -80,6 +80,7 @@ git init -b main
 git add -A && git commit -m "snapshot: custom fork of caelestia-shell 2.6.0"
 git branch snapshot
 git remote add upstream https://github.com/caelestia-dots/shell.git
+git remote set-url --push upstream DISABLED   # guard against accidental pushed to upstream
 git fetch upstream --tags
 git checkout -B main v2.6.0
 git checkout snapshot -- \
@@ -99,6 +100,11 @@ git diff --stat v2.6.0 HEAD
 
 `caelestia update` deploys the dotfiles from a remote repo, so `FORK.md`/`activate.sh` live only here;
 that is fine.
+
+This repo is also backed up to a private GitHub repository: `origin` =
+`git@github.com:Mooshy-Swags/Mooshy-Caelestia.git` (`main` + tags). After a verified rebase:
+`git push origin main` and `git push origin --tags` (local `fork-before-*` safety tags can stay local).
+`upstream`'s push URL is set to `DISABLED` so a typo cannot push to caelestia-dots/shell.
 
 ## Update routine (when a new upstream tag appears)
 
