@@ -325,16 +325,13 @@ float popupSdf(vec2 pixel) {
 // props = (radius, focused, 0, 0). dCut = distance outside the cut boundary (the
 // outer edge of the re-drawn background). The cut region is smin(dCut, outside-of-
 // window): the same circular fillet the outer edge frame uses where it joins a popup.
+// Keep dH continuous everywhere: coverage() differentiates it (fwidth), so any
+// piecewise branch that jumps between values would smear a false outline along the
+// branch contour.
 vec2 windowEval(float dCut, vec2 pixel, vec4 rect, vec4 props) {
     float wr = min(props.x, min(rect.z, rect.w));
     float dS = sdRoundedBox(pixel, rect.xy, rect.zw, wr);
-    float dH = 1e10;
-    if (dS <= filletRadius + 2.0) {
-        if (dCut >= filletRadius)
-            dH = -dS;
-        else
-            dH = smin(dCut, -dS, filletRadius);
-    }
+    float dH = filletRadius > 0.01 ? smin(dCut, -dS, filletRadius) : max(dCut, -dS);
     return vec2(dS, dH);
 }
 
@@ -348,37 +345,33 @@ void main() {
         return;
     }
 
-    // Popup silhouette, matching blob.frag's mergedSdf near the popup. The outer-edge
-    // frame (inverted border ring) is smooth-unioned with the panels by blob.frag with
-    // radius `smoothing`, which creates the curved base where a popup attaches to the
-    // outer edge. The frame is a full-screen ring, so its raw SDF must not drive the
-    // ring/gap along the whole screen edge: the frame term only participates where the
-    // blend actually happens (popupDist < smoothing). Beyond that, the distance to the
-    // attached popup is min(distance to panel, distance to the tangent point where the
-    // base fillet meets the frame inner edge).
+    // Popup / ring / gap silhouettes, built like blob.frag's mergedSdf: inflate the
+    // popup union by the ring thickness (then the outer-edge gap) and smooth-union the
+    // result with the outer-edge frame (inverted border ring) using the group smoothing
+    // radius. This reproduces the frame's base flare where a popup attaches to the
+    // outer edge: the ring's outer edge leaves the frame inner edge tangentially and
+    // sweeps into the popup side, exactly like the rendered popup blob shifted outward
+    // by the ring thickness, instead of ending in a cap or cutting across the flare.
     float popupDist = popupSdf(pixel);
-    float kSmooth = smoothing;
+    float kSmooth = max(smoothing, 0.0);
     float frameDist = frameProps.y > 0.5 ? -sdRoundedBox(pixel, frameRect.xy, frameRect.zw, frameProps.x) : 1e6;
-    float dM;
-    if (popupDist < kSmooth)
-        dM = smin(popupDist, frameDist, kSmooth);
-    else
-        dM = min(popupDist, length(vec2(popupDist - kSmooth, frameDist)));
-
-    // dRing: outer-edge border ring around the popup (same thickness/colour as the
-    // screen-edge frame). dCut: outer edge of the re-drawn background, one outer-edge
-    // gap further out; the windows bend away from there.
-    float dRing = dM - thickness;
 
     // Border ring pass (rendered in the popup/blob layer above, so its shadow falls
     // onto the re-drawn background and the windows, like the outer edge border).
+    // Only evaluated near a popup; away from popups the frame itself already draws
+    // the border ring edge (smin(popupDist - thickness, frameDist, k) == frameDist).
     if (mode == 1) {
+        if (popupDist - thickness > kSmooth + 1.0) {
+            fragColor = vec4(0.0);
+            return;
+        }
+        float dRing = kSmooth > 0.01 ? smin(popupDist - thickness, frameDist, kSmooth) : min(popupDist - thickness, frameDist);
         float ringA = coverage(dRing);
         fragColor = vec4(bandColor.rgb * ringA, ringA) * qt_Opacity;
         return;
     }
 
-    float dCut = dM - (thickness + gap);
+    float dCut = kSmooth > 0.01 ? smin(popupDist - (thickness + gap), frameDist, kSmooth) : min(popupDist - (thickness + gap), frameDist);
     if (dCut > filletRadius + 1.0) {
         fragColor = vec4(0.0);
         return;

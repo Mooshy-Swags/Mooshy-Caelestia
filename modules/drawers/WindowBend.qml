@@ -421,18 +421,21 @@ Item {
             const size = ipc.size;
             if (!at || !size || !(size[0] > 0) || !(size[1] > 0))
                 continue;
-            // focusHistoryID 0 is the most recently focused window (the active one). Prefer
-            // it over `activated`: Quickshell only sets `activated` from activewindowv2
-            // events, so it stays false for windows that already existed when the shell
-            // (re)started until the next focus change.
-            const focusId = typeof ipc.focusHistoryID === "number" && ipc.focusHistoryID >= 0 ? ipc.focusHistoryID : 1e6;
+            // focusHistoryID 0 is the most recently focused window (the active one). Use
+            // it alone when present: Quickshell's `activated` is only driven by
+            // activewindowv2 events and can be stale (it may stay true on windows that
+            // are no longer focused, and stays false for windows that already existed
+            // when the shell started). Fall back to `activated` only if Hyprland does
+            // not report a focus history id.
+            const hasHist = typeof ipc.focusHistoryID === "number" && ipc.focusHistoryID >= 0;
+            const focusId = hasHist ? ipc.focusHistoryID : 1e6;
             out.push({
                 cx: at[0] - screen.x + size[0] / 2,
                 cy: at[1] - screen.y + size[1] / 2,
                 hw: size[0] / 2,
                 hh: size[1] / 2,
-                focused: focusId === 0 || t.activated === true,
-                order: focusId
+                focused: hasHist ? focusId === 0 : t.activated === true,
+                order: hasHist ? focusId : t.activated === true ? 0 : 1e6
             });
         }
         // Bottom to top: Hyprland's focusHistoryID is 0 for the most recently focused.

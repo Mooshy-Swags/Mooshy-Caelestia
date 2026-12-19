@@ -240,10 +240,12 @@ and for updating by hand.
 - Window silhouettes use Hyprland's global `general:border_size` and `decoration:rounding`
   (circular corners, `rounding_power = 2`). Per-window `border_size` / `no_rounding` rules and
   superellipse rounding (`rounding_power != 2`) are not reflected in the bent outline/stroke.
-- The popup silhouette mirrors `blob.frag`'s panel union plus the `smin` merge with the outer frame
-  inner rounded rect (which forms the base fillet where a popup attaches to the outer edge). The
-  frame's `sink` term is omitted: it is zero for panels resting flush against the inner edge, and
-  only differs while a panel is animating across the border strip itself.
+- The ring and gap silhouettes mirror `blob.frag`: the popup union is inflated by the ring
+  thickness (then the gap width) and smooth-unioned with the outer frame inner rounded rect using
+  the group's `smoothing` radius, so the ring's base flare leaves the outer border tangentially
+  with the stock blob's curvature. The frame's `sink` term is omitted: it is zero for panels
+  resting flush against the inner edge, and only differs while a panel is animating across the
+  border strip itself.
 - The gap between the ring and the bent windows is filled by re-drawing the wallpaper
   (`Wallpapers.current` via the `Caelestia.Multimedia` `Visual` with `playing: false`). Video /
   animated wallpapers therefore show a still frame in that gap; static image wallpapers match the
@@ -253,8 +255,9 @@ and for updating by hand.
   `Hyprland.refreshToplevels()` every 50 ms while a popup is open; the bend can lag up to ~50 ms
   behind a dragged/resizing floating window, and Hyprland animates windows toward the reported
   `at`/`size` goal rects.
-- Focus is taken from Hyprland's `focusHistoryID` (0 = most recently focused) rather than
-  Quickshell's `activated`, which stays false for windows that existed when the shell started.
+- Focus is taken from Hyprland's `focusHistoryID` (0 = most recently focused), falling back to
+  Quickshell's `activated` only when no history id is reported: `activated` is event-driven and
+  can be stale (true on unfocused windows, false on windows that existed before the shell started).
 - Per-window rules and non-default `general:border_size`/`decoration:rounding` changes are picked
   up from `hyprctl getoption` at startup and on Hyprland config reload only.
 
