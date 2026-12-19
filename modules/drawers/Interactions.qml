@@ -23,7 +23,6 @@ CustomMouseArea {
     property bool osdShortcutActive
     property bool utilitiesShortcutActive
     property bool sidebarShortcutActive
-    property bool mediaShortcutActive
 
     function withinPanelHeight(panel: Item, x: real, y: real): bool {
         const panelY = root.borderThickness + panel.y;
@@ -98,9 +97,6 @@ CustomMouseArea {
 
             if (Config.sidebar.showOnHover && !sidebarShortcutActive)
                 screenState.sidebar = false;
-
-            if (!mediaShortcutActive)
-                screenState.media = false;
         }
     }
 
@@ -244,15 +240,6 @@ CustomMouseArea {
                 screenState.dashboard = false;
         }
 
-        // Media page: shortcut mode ends once the cursor enters the page; leaving the
-        // page afterwards (onto the bar, top border, window, ...) closes it.
-        if (mediaShortcutActive) {
-            if (inMediaPage(x, y))
-                mediaShortcutActive = false;
-        } else if (screenState.media && !inMediaPage(x, y)) {
-            screenState.media = false;
-        }
-
         // Show utilities on hover
         const showUtilities = Config.utilities.showOnHover && inBottomPanel(panels.utilities, x, y, true);
 
@@ -282,7 +269,6 @@ CustomMouseArea {
                 root.osdShortcutActive = false;
                 root.utilitiesShortcutActive = false;
                 root.sidebarShortcutActive = false;
-                root.mediaShortcutActive = false;
 
                 // Also hide dashboard, OSD and media page if they're not being hovered
                 const inDashboardArea = root.inTopPanel(root.panels.dashboard, root.mouseX, root.mouseY);
@@ -312,22 +298,6 @@ CustomMouseArea {
             } else {
                 // Dashboard hidden, clear shortcut flag
                 root.dashboardShortcutActive = false;
-            }
-        }
-
-        function onMediaChanged() {
-            if (root.screenState.media) {
-                // Media page became visible: shortcut mode unless the cursor is already
-                // over the area the page opens in (the wrapper is still slid out while
-                // animating in, so test the target rect rather than the animated one).
-                const page = root.panels.mediaPage;
-                const left = root.bar.implicitWidth;
-                const top = root.borderThickness;
-                const overPage = root.mouseX >= left && root.mouseX <= left + page.pageWidth && root.mouseY >= top && root.mouseY <= top + page.pageHeight;
-                if (!overPage)
-                    root.mediaShortcutActive = true;
-            } else {
-                root.mediaShortcutActive = false;
             }
         }
 

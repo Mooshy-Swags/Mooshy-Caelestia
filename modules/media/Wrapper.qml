@@ -8,7 +8,9 @@ import qs.modules.dashboard as Dashboard
 
 // Standalone media page, separated out of the dashboard tabs and anchored to
 // the top-left of the screen. Toggled through `screenState.media` (shortcut
-// `caelestia:media` / `drawers toggle media` IPC).
+// `caelestia:media`, bar button, `drawers toggle media` IPC); it stays open
+// until toggled off. `dodgeOffset` slides it below the dashboard when both
+// pages are open and would overlap.
 Item {
     id: root
 
@@ -18,9 +20,10 @@ Item {
     readonly property real pageHeight: Tokens.sizes.dashboard.mediaTabHeight
     readonly property bool shouldBeActive: screenState.media && Config.dashboard.showMedia
     property real offsetScale: shouldBeActive ? 0 : 1
+    property real dodgeOffset: 0
 
     visible: offsetScale < 1
-    anchors.topMargin: (-implicitHeight - 5) * offsetScale
+    anchors.topMargin: (-implicitHeight - 5) * offsetScale + dodgeOffset
     implicitHeight: content.implicitHeight || pageHeight
     implicitWidth: content.implicitWidth || pageWidth
     opacity: 1 - offsetScale
@@ -33,6 +36,10 @@ Item {
     }
 
     Behavior on offsetScale {
+        Anim {}
+    }
+
+    Behavior on dodgeOffset {
         Anim {}
     }
 

@@ -35,7 +35,7 @@ Region {
 
     R {
         panel: root.panels.mediaPage
-        y: 0
+        y: Math.max(0, panel.y)
         height: panel.height * (1 - root.panels.mediaPage.offsetScale) + root.borderThickness
     }
 

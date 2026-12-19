@@ -125,6 +125,17 @@ Item {
 
         anchors.top: parent.top
         anchors.left: parent.left
+
+        // Dodge the dashboard when both are open and would overlap horizontally:
+        // slide the media page down just below the dashboard.
+        dodgeOffset: {
+            if (!dashboard.shouldBeActive)
+                return 0;
+            const gap = Tokens.spacing.medium;
+            if (dashboard.x >= mediaPage.width + gap)
+                return 0;
+            return dashboard.height * (1 - dashboard.offsetScale) + gap;
+        }
     }
 
     BarPopouts.ClipWrapper {

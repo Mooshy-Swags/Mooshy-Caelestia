@@ -37,6 +37,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 popupBounds;     // minX, minY, maxX, maxY of the popup union + cut reach
     vec4 frameRect;       // outer-edge frame inner rect: cx, cy, halfW, halfH
     vec4 frameProps;      // x = inner rounding radius, y = frame present (1/0)
+    vec4 shadowColor;     // rgb = shadow colour, a = shadow strength (0 disables)
     vec4 pd0;
     vec4 pd1;
     vec4 pd2;
@@ -494,18 +495,36 @@ void main() {
     }
 
     // Region of the windows cut away around the popup; it is re-drawn as desktop
-    // background (the wallpaper) outside the border ring.
+    // background (the wallpaper) outside the border ring. The cut is extended 1px
+    // past each window's silhouette so the patch also covers the window's own AA
+    // fringe and border: otherwise the window edge bleeds through at the patch
+    // boundary, leaving a line where the window originally was.
     float material = 1e10;
     for (int i = 0; i < 16; i++) {
         if (dHArr[i] >= 1e9 || occlArr[i] <= 0.0)
             continue;
-        material = min(material, max(dSArr[i], dHArr[i]));
+        material = min(material, max(dSArr[i] - 1.0, dHArr[i]));
     }
+
+    // Bent-window edge shadow: the re-drawn background casts a soft shadow onto the
+    // remaining windows, like the outer edge border does onto the gap. Only applied
+    // over windows (winGate), never onto the real desktop outside the window
+    // silhouette, where the patch has to blend seamlessly into the real background.
+    float dWin = 1e10;
+    for (int i = 0; i < 16; i++) {
+        if (dSArr[i] < 1e9)
+            dWin = min(dWin, dSArr[i]);
+    }
+    float winGate = 1.0 - smoothstep(0.0, 0.75, dWin);
+    float shadowA = shadowColor.a * 0.45 * (1.0 - smoothstep(-1.0, 11.0, material)) * winGate;
 
     float bgA = coverage(material);
     vec4 bgTex = texture(backgroundTexture, qt_TexCoord0);
     vec3 bgCol = bgFallback.rgb * (1.0 - bgTex.a) + bgTex.rgb;
-    vec4 outCol = vec4(bgCol * bgA, bgA);
+    // Shadow behind the re-drawn background; the patch composites over it.
+    vec4 outCol = vec4(shadowColor.rgb * shadowA, shadowA);
+    outCol.rgb = bgCol * bgA + outCol.rgb * (1.0 - bgA);
+    outCol.a = bgA + outCol.a * (1.0 - bgA);
 
     // Focus highlight: trace the border width on the visible side of each bent
     // window outline (the outer edge of the re-drawn background), limited to the

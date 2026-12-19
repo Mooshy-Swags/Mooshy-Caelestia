@@ -29,6 +29,10 @@ Item {
     required property real borderThickness // animated outer edge border thickness (0 in fullscreen)
     required property real roundingScale
     required property color surfaceColour // drawers border / popup background colour
+    // Drop shadow cast by the re-drawn background onto the bent windows (rgb + alpha strength;
+    // alpha 0 disables it). Drawn in the shader rather than as a layer effect so it only
+    // falls on windows, never on the real desktop outside the window silhouettes.
+    property color shadowColour: "black"
     // 0 = re-drawn background + focus highlight (drawn under the drawers blob layer),
     // 1 = border ring only (drawn in the blob layer so it shadows the background patch)
     property int mode: 0
@@ -470,6 +474,7 @@ Item {
     // Border colours as straight RGBA vec4s (vector4d avoids QColor's
     // premultiplication; the names must match the shader's uniform block).
     readonly property vector4d bandColor: Qt.vector4d(surfaceColour.r, surfaceColour.g, surfaceColour.b, 1)
+    readonly property vector4d shadowColor: Qt.vector4d(shadowColour.r, shadowColour.g, shadowColour.b, shadowColour.a)
     readonly property vector4d bgFallback: Qt.vector4d(backgroundFallbackColour.r, backgroundFallbackColour.g, backgroundFallbackColour.b, 1)
     readonly property vector4d activeColor: Qt.vector4d(activeBorderColour.r, activeBorderColour.g, activeBorderColour.b, activeBorderColour.a)
     readonly property vector4d inactiveColor: Qt.vector4d(inactiveBorderColour.r, inactiveBorderColour.g, inactiveBorderColour.b, inactiveBorderColour.a)
@@ -562,6 +567,7 @@ Item {
         property vector4d popupBounds: root.popupBounds
         property vector4d frameRect: root.frameRect
         property vector4d frameProps: root.frameProps
+        property vector4d shadowColor: root.shadowColor
         property Item backgroundTexture: backgroundCapture
         property vector4d pd0: root.panelVecs[0]
         property vector4d pd1: root.panelVecs[1]
