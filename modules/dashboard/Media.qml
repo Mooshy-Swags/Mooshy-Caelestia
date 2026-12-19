@@ -11,15 +11,27 @@ Item {
     id: root
 
     required property ScreenState screenState
+    // Collapses the lyrics section (and the page width with it) when the dashboard is
+    // open and the full-width media page would overlap it.
+    property bool showLyrics: true
 
-    implicitWidth: Tokens.sizes.dashboard.mediaTabWidth
+    property real lyricsFraction: showLyrics ? 1 : 0
+    readonly property real lyricsSpace: Tokens.sizes.dashboard.mediaSectionWidth + rowLayout.spacing
+
+    implicitWidth: Tokens.sizes.dashboard.mediaTabWidth - (1 - lyricsFraction) * lyricsSpace
     implicitHeight: Tokens.sizes.dashboard.mediaTabHeight
+
+    Behavior on lyricsFraction {
+        Anim {}
+    }
 
     BackgroundShapes {
         anchors.fill: parent
     }
 
     RowLayout {
+        id: rowLayout
+
         anchors.fill: parent
         anchors.margins: Tokens.padding.large
         spacing: Tokens.spacing.extraLarge
@@ -141,9 +153,21 @@ Item {
                         Layout.fillWidth: true
                     }
 
-                    LyricsAndSelector {
+                    Item {
+                        id: lyricsBox
+
                         Layout.fillHeight: true
-                        implicitWidth: Tokens.sizes.dashboard.mediaSectionWidth
+                        Layout.preferredWidth: root.lyricsFraction * Tokens.sizes.dashboard.mediaSectionWidth
+                        opacity: root.lyricsFraction
+                        visible: root.lyricsFraction > 0.001
+                        clip: true
+
+                        LyricsAndSelector {
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            anchors.left: parent.left
+                            width: Tokens.sizes.dashboard.mediaSectionWidth
+                        }
                     }
                 }
             }

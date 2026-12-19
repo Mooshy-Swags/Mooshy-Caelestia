@@ -10,7 +10,7 @@ import qs.modules.dashboard as Dashboard
 // the top-left of the screen. Toggled through `screenState.media` (shortcut
 // `caelestia:media`, bar button, `drawers toggle media` IPC); it stays open
 // until toggled off. `dodgeOffset` slides it below the dashboard when both
-// pages are open and would overlap.
+// pages are open and would overlap; the lyrics section collapses first to make room.
 Item {
     id: root
 
@@ -18,8 +18,12 @@ Item {
 
     readonly property real pageWidth: Tokens.sizes.dashboard.mediaTabWidth
     readonly property real pageHeight: Tokens.sizes.dashboard.mediaTabHeight
+    // Page width with the lyrics section collapsed.
+    readonly property real condensedWidth: pageWidth - Tokens.sizes.dashboard.mediaSectionWidth - Tokens.spacing.extraLarge
     readonly property bool shouldBeActive: screenState.media && Config.dashboard.showMedia
     property real offsetScale: shouldBeActive ? 0 : 1
+    // Collapse the lyrics section / slide below the dashboard when both are open.
+    property bool hideLyrics: false
     property real dodgeOffset: 0
 
     visible: offsetScale < 1
@@ -53,6 +57,7 @@ Item {
 
         sourceComponent: Dashboard.Media {
             screenState: root.screenState
+            showLyrics: !root.hideLyrics
         }
     }
 }

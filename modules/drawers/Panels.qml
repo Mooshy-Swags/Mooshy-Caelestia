@@ -126,13 +126,19 @@ Item {
         anchors.top: parent.top
         anchors.left: parent.left
 
-        // Dodge the dashboard when both are open and would overlap horizontally:
-        // slide the media page down just below the dashboard.
-        dodgeOffset: {
+        // When the dashboard is open and the full-width media page would overlap it,
+        // first collapse the lyrics section; if the condensed page still overlaps
+        // (narrow screens), slide down below the dashboard as a fallback.
+        hideLyrics: {
             if (!dashboard.shouldBeActive)
+                return false;
+            return dashboard.x < mediaPage.pageWidth + Tokens.spacing.medium;
+        }
+        dodgeOffset: {
+            if (!dashboard.shouldBeActive || !mediaPage.hideLyrics)
                 return 0;
             const gap = Tokens.spacing.medium;
-            if (dashboard.x >= mediaPage.width + gap)
+            if (dashboard.x >= mediaPage.condensedWidth + gap)
                 return 0;
             return dashboard.height * (1 - dashboard.offsetScale) + gap;
         }

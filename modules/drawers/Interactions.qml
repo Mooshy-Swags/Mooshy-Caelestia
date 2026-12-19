@@ -273,7 +273,6 @@ CustomMouseArea {
                 // Also hide dashboard, OSD and media page if they're not being hovered
                 const inDashboardArea = root.inTopPanel(root.panels.dashboard, root.mouseX, root.mouseY);
                 const inOsdArea = root.inRightPanel(root.panels.osdWrapper, root.mouseX, root.mouseY);
-                const inMediaArea = root.inMediaPage(root.mouseX, root.mouseY);
 
                 if (!inDashboardArea) {
                     root.screenState.dashboard = false;
@@ -281,9 +280,6 @@ CustomMouseArea {
                 if (!inOsdArea) {
                     root.screenState.osd = false;
                     root.panels.osd.hovered = false;
-                }
-                if (!inMediaArea && root.screenState.media) {
-                    root.screenState.media = false;
                 }
             }
         }

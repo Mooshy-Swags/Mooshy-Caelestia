@@ -13,17 +13,21 @@ This directory is a **QML-only fork** of `caelestia-shell` v2.6.0 with these cus
    (`{"enabled": true, "thickness": 10, "gap": 20, "filletRadius": 20, "strokeWidth": 2}`).
    Layering: the ring is drawn in the drawers blob layer (so its shadow falls onto the background
    patch and windows); the background patch + focus highlights + the bent-edge shadow are drawn in
-   a single shader pass below the scrim. The bent-edge shadow is computed in the shader (over
-   windows only, following the cut boundary) rather than by a layer effect, and the patch extends
-   1px past each window's silhouette, so it fully covers the window's own border/AA fringe and
-   blends into the real background without a seam line at the window's original edge.
+   a single shader pass below the scrim. The bent-edge shadow is computed in the shader (into the
+   re-drawn background next to the cut boundary, fading inward, like the window's drop shadow on
+   the real desktop) rather than by a layer effect, and the patch extends 1px past each window's
+   silhouette, so it fully covers the window's own border/AA fringe and blends into the real
+   background without a seam line at the window's original edge.
 2. **Standalone media page** (`modules/media/Wrapper.qml`, hunks in `components/ScreenState.qml`,
    `daemons/Shortcuts.qml`, `modules/drawers/{ContentWindow,Interactions,Panels,Regions}.qml`,
    `modules/dashboard/Content.qml`, `modules/nexus/pages/panels/DashboardPanel.qml`):
    the dashboard's Media tab moved to a top-left page toggled by `screenState.media`
    (`caelestia:media` global shortcut, IPC `drawers toggle media`). It stays open until toggled
-   off (no hover auto-close), and when the dashboard is open at the same time and they would
-   overlap horizontally, it slides down below the dashboard (`MediaPage.Wrapper.dodgeOffset`).
+   off (no hover auto-close; the launcher opening/closing does not close it either). When the
+   dashboard is open at the same time and the page would overlap it, the lyrics section collapses
+   first (`MediaPage.Wrapper.hideLyrics`; `Dashboard.Media.showLyrics`, page width 1000 → 672);
+   only if the condensed page still overlaps (narrow screens) does it slide down below the
+   dashboard (`MediaPage.Wrapper.dodgeOffset`).
    Keybind lives in `~/.config/caelestia/hypr-vars.lua` (`kbShowMedia`) and `hypr-user.lua` —
    user-owned files.
    A bar button (`modules/bar/components/MediaButton.qml`, `queue_music` icon) toggles the same

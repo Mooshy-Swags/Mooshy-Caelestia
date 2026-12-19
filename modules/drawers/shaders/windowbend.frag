@@ -506,25 +506,18 @@ void main() {
         material = min(material, max(dSArr[i] - 1.0, dHArr[i]));
     }
 
-    // Bent-window edge shadow: the re-drawn background casts a soft shadow onto the
-    // remaining windows, like the outer edge border does onto the gap. Only applied
-    // over windows (winGate), never onto the real desktop outside the window
-    // silhouette, where the patch has to blend seamlessly into the real background.
-    float dWin = 1e10;
-    for (int i = 0; i < 16; i++) {
-        if (dSArr[i] < 1e9)
-            dWin = min(dWin, dSArr[i]);
-    }
-    float winGate = 1.0 - smoothstep(0.0, 0.75, dWin);
-    float shadowA = shadowColor.a * 0.45 * (1.0 - smoothstep(-1.0, 11.0, material)) * winGate;
+    // Bent-window edge shadow: the remaining window edge casts the same drop shadow
+    // onto the re-drawn background that the compositor draws around the window on the
+    // real desktop. It falls on the patch side (inside the cut, fading from the bent
+    // edge toward the popup) so the revealed background darkens into the window edge
+    // instead of ending in a hard bright line where the background starts and stops.
+    float edgeShadow = shadowColor.a * 0.45 * smoothstep(-11.0, 0.0, material);
 
     float bgA = coverage(material);
     vec4 bgTex = texture(backgroundTexture, qt_TexCoord0);
     vec3 bgCol = bgFallback.rgb * (1.0 - bgTex.a) + bgTex.rgb;
-    // Shadow behind the re-drawn background; the patch composites over it.
-    vec4 outCol = vec4(shadowColor.rgb * shadowA, shadowA);
-    outCol.rgb = bgCol * bgA + outCol.rgb * (1.0 - bgA);
-    outCol.a = bgA + outCol.a * (1.0 - bgA);
+    bgCol = mix(bgCol, shadowColor.rgb, edgeShadow);
+    vec4 outCol = vec4(bgCol, 1.0) * bgA;
 
     // Focus highlight: trace the border width on the visible side of each bent
     // window outline (the outer edge of the re-drawn background), limited to the

@@ -29,9 +29,9 @@ Item {
     required property real borderThickness // animated outer edge border thickness (0 in fullscreen)
     required property real roundingScale
     required property color surfaceColour // drawers border / popup background colour
-    // Drop shadow cast by the re-drawn background onto the bent windows (rgb + alpha strength;
-    // alpha 0 disables it). Drawn in the shader rather than as a layer effect so it only
-    // falls on windows, never on the real desktop outside the window silhouettes.
+    // Drop shadow of the remaining windows falling onto the re-drawn background next to
+    // the bent edge (rgb + alpha strength; alpha 0 disables it). Drawn in the shader into
+    // the background colour so the patch blends into the window edge.
     property color shadowColour: "black"
     // 0 = re-drawn background + focus highlight (drawn under the drawers blob layer),
     // 1 = border ring only (drawn in the blob layer so it shadows the background patch)
