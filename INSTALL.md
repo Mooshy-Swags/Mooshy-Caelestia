@@ -208,6 +208,27 @@ back to the last verified state, exits with code `10` and prints
 Follow the steps in [`FORK.md`](FORK.md) ("Update routine"), which also explains what to do
 when the updater asks for manual resolution.
 
+## Troubleshooting
+
+### Odd notifications that look like `]10;rgb:dc/e8/e6]11;rgb:0a/0f/0f]4;0;rgb:...`
+
+Source: **KDE's `kwrited` kded module**, not the shell. Caelestia's CLI writes terminal palette
+OSC sequences to every `/dev/pts/*` whenever the colour scheme is applied (to recolour already
+open terminals). KDE's `kwrited` daemon watches local terminals for `write(1)`/`wall(1)` messages
+and shows them as notifications ("Local System Message Service"), so it picks up those colour
+sequences as if they were terminal messages. It is harmless noise that happens whenever the
+scheme is re-applied.
+
+If you have KDE packages / `kded6` running alongside Hyprland, disable the `kwrited` module:
+
+```sh
+qdbus6 org.kde.kded6 /kded setModuleAutoloading kwrited false
+qdbus6 org.kde.kded6 /kded unloadModule kwrited
+```
+
+The setting is persisted by `kded6` (in `~/.config/kded5rc`, group `[Module-kwrited]`,
+`autoload=false`); alternatively put the same two lines there directly if `kded6` is not running.
+
 ## Rollback / uninstall
 
 To go back to the stock shell, remove the symlink and restart the shell:
