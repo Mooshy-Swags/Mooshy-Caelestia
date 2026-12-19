@@ -5,6 +5,7 @@ import qs.components
 import qs.modules.bar as Bar
 import qs.modules.dashboard as Dashboard
 import qs.modules.launcher as Launcher
+import qs.modules.media as MediaPage
 import qs.modules.notifications as Notifications
 import qs.modules.osd as Osd
 import qs.modules.session as Session
@@ -33,6 +34,7 @@ Item {
     readonly property alias utilities: utilities
     readonly property alias toasts: toasts
     readonly property alias sidebar: sidebar
+    readonly property alias mediaPage: mediaPage
 
     anchors.fill: parent
     anchors.margins: borderThickness
@@ -114,6 +116,15 @@ Item {
 
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
+    }
+
+    MediaPage.Wrapper {
+        id: mediaPage
+
+        screenState: root.screenState
+
+        anchors.top: parent.top
+        anchors.left: parent.left
     }
 
     BarPopouts.ClipWrapper {

@@ -54,6 +54,7 @@ StyledWindow {
         screenState.launcher = false;
         screenState.session = false;
         screenState.dashboard = false;
+        screenState.media = false;
         panels.popouts.close();
     }
 
@@ -139,6 +140,8 @@ StyledWindow {
     }
 
     Item {
+        id: blobItem
+
         anchors.fill: parent
         opacity: root.surfaceColour.a
         layer.enabled: true
@@ -156,6 +159,8 @@ StyledWindow {
         }
 
         BlobInvertedRect {
+            id: frame
+
             anchors.fill: parent
             anchors.margins: -50 // Make border thicker to smooth out bulge from closed drawers
             group: blobGroup
@@ -170,6 +175,13 @@ StyledWindow {
             id: dashBg
 
             panel: panels.dashboard
+            deformAmount: 0.1
+        }
+
+        PanelBg {
+            id: mediaBg
+
+            panel: panels.mediaPage
             deformAmount: 0.1
         }
 
@@ -238,6 +250,18 @@ StyledWindow {
                 Anim {}
             }
         }
+
+        WindowBend {
+            anchors.fill: parent
+            screen: root.screen
+            blobHost: blobItem
+            group: blobGroup
+            edgeFrame: frame
+            monitor: root.monitor
+            borderThickness: root.borderThickness
+            roundingScale: root.roundingScale
+            surfaceColour: root.surfaceColour
+        }
     }
 
     Interactions {
@@ -264,6 +288,9 @@ StyledWindow {
 
             dashboard.transform: Matrix4x4 {
                 matrix: dashBg.deformMatrix
+            }
+            mediaPage.transform: Matrix4x4 {
+                matrix: mediaBg.deformMatrix
             }
             launcher.transform: Matrix4x4 {
                 matrix: launcherBg.deformMatrix

@@ -1,0 +1,233 @@
+# Maintaining this Caelestia fork
+
+This directory is a **QML-only fork** of `caelestia-shell` v2.6.0 with these customisations:
+
+1. **Window bend** (`modules/drawers/WindowBend.qml`, `modules/drawers/shaders/windowbend.frag[.qsb]`,
+   hunks in `modules/drawers/ContentWindow.qml`): re-draws the drawers' border around each popup
+   over application windows and bends the windows' outlines away from it, tracing the focus border
+   along the bend. Tunables: `~/.config/caelestia/window-bend.json`
+   (`{"enabled": true, "thickness": 10, "filletRadius": 20, "strokeWidth": 2}`).
+2. **Standalone media page** (`modules/media/Wrapper.qml`, hunks in `components/ScreenState.qml`,
+   `daemons/Shortcuts.qml`, `modules/drawers/{ContentWindow,Interactions,Panels,Regions}.qml`,
+   `modules/dashboard/Content.qml`, `modules/nexus/pages/panels/DashboardPanel.qml`):
+   the dashboard's Media tab moved to a top-left page toggled by `screenState.media`
+   (`caelestia:media` global shortcut, IPC `drawers toggle media`). Keybind lives in
+   `~/.config/caelestia/hypr-vars.lua` (`kbShowMedia`) and `hypr-user.lua` — user-owned files.
+3. **Clock opens the dashboard** (`modules/bar/components/Clock.qml`, `modules/bar/Bar.qml`).
+
+Extra files here that are not part of the shell: `activate.sh` (switch the live session to the fork),
+`FORK.md` (this file).
+
+## How the fork is wired
+
+- Quickshell resolves `qs -c caelestia` to `~/.config/quickshell/caelestia` first, then `/etc/xdg/...`.
+  `activate.sh` creates that as a **symlink to this directory**; then `caelestia shell -d/-r/-k`,
+  Hyprland's autostart (`caelestia shell -d`) and IPC all use the fork.
+- The fork is a **complete replacement, no merge/fallback**: every QML file/asset comes from here.
+- **Compiled C++ plugins are NOT forked.** `Caelestia.Blobs`, `Caelestia.Config`, `Caelestia.Shaders`,
+  `Caelestia.State`, etc. are installed from the `caelestia-shell` package in
+  `/usr/lib/qt6/qml/Caelestia`. The fork's QML always runs against the *installed* plugin version.
+- `shell.qml` here has `settings.watchFiles: false` (the installed build patches upstream's `true` to
+  `false`; keep it `false` when rebasing).
+- Instance identity is `md5(resolved shell.qml path)`: the old instance started from `/etc/xdg/...` is
+  invisible to `qs -c caelestia kill` once the symlink exists — always stop it first
+  (`activate.sh` does this).
+
+## What happens when Caelestia updates
+
+A package update (`pacman`/`yay -Syu`, `caelestia update`) upgrades:
+
+- `/etc/xdg/quickshell/caelestia` — stock QML/stock plugins stay in sync with each other;
+- `/usr/lib/qt6/qml/Caelestia/**` — the compiled plugins (Blobs/Config/Shaders/State/...);
+- `/usr/bin/caelestia` (CLI).
+
+It does **not** touch this directory or the `~/.config/quickshell/caelestia` symlink. The running
+shell process keeps running its loaded code. **Breakage appears on the next start of the fork**
+(login/reboot, `caelestia shell -r`, or `caelestia update`, which runs `caelestia shell -r -d` when
+the dots changed) because the fork's frozen v2.6.0 QML then runs against the new plugins.
+
+- Stock shell is always self-consistent: while the symlink is absent (current state) or removed,
+  updates are safe.
+- Do **not** run `caelestia update` while the fork is active and unverified — it updates packages
+  and restarts the shell straight into the new plugins. Switch to stock first (see below).
+- `hypr-user.lua` / `hypr-vars.lua` / `shell.json` / `window-bend.json` are user-owned and untouched
+  by updates (but dots-managed Hyprland updates can rename `variables.lua` / `utils/functions.lua`
+  APIs they use — check `hyprctl configerrors` and `diff -rq ~/.local/state/caelestia/dots/hypr ~/.config/hypr`).
+
+### What is most likely to break
+
+| Area | Why | Spot / fix |
+|---|---|---|
+| `Caelestia.Config` schema | plugin renames/removes options (`showMedia`, `border.*`, ...) | Qt6 qmllint (`missing-property`), `caelestia shell -l` TypeErrors; rename in fork QML |
+| `Caelestia.Blobs` algorithm/layout | `WindowBend.*` reimplements `blob.frag`/`blobshape.cpp`/`blobrect.*` (16 rects, 5 vec4/rect, circular smin, corner fill, minEig, frame inner area) | diff `plugin/src/Caelestia/Blobs/**` old..new; port deltas into `WindowBend.qml`/`windowbend.frag`; or kill switch `{"enabled": false}` |
+| `Caelestia.Shaders.passthrough` / QSB | used as vertex stage / Qt shader format changes | qmllint / shell log; recompile qsb; bundle a local passthrough if removed |
+| `ContentWindow`/`Panels`/`Regions`/`Interactions` | upstream refactors conflict; `blobHost` assumes PanelBg are direct children | rebase conflicts; re-point `blobItem`/`frame`/`blobHost`, transforms, media region |
+| Fork-only files | `Wrapper.qml` uses `qs.modules.dashboard.Media` + `Tokens.sizes.dashboard.mediaTabWidth`; upstream may move them (no git conflict!) | qmllint `Failed to import qs` / `was not found`; update imports |
+| `daemons/Shortcuts.qml` | file moved in v2.6.0; `media` shortcut lives there | port the `CustomShortcut` block to the new location/API |
+| `ScreenState.media` | property/IPC naming collision or State migration | rename property/IPC if upstream adds `media` |
+| Hyprland API | `hyprctl -j getoption` JSON fields, toplevel fields (`at`, `size`, `activated`, ...), Lua `hl.*` API | re-check parsing in `WindowBend.qml` / `hypr-user.lua` |
+| `quickshell-git` / Qt | rolling packages can change QML/ShaderEffect/qsb behaviour | test stock too; pin/roll back that package if stock breaks as well |
+
+## One-time git setup (recommended before the next update)
+
+Makes updates a `git rebase` instead of manual diffing. Run while the fork is **not** active
+(no `~/.config/quickshell/caelestia` symlink). Needs `git user.name/email` (configured).
+
+```sh
+cd ~/Documents/CustomCaelestia
+cp -a ~/Documents/CustomCaelestia ~/Documents/CustomCaelestia.pre-git-$(date +%F)
+git init -b main
+git add -A && git commit -m "snapshot: custom fork of caelestia-shell 2.6.0"
+git branch snapshot
+git remote add upstream https://github.com/caelestia-dots/shell.git
+git fetch upstream --tags
+git checkout -B main v2.6.0
+git checkout snapshot -- \
+  shell.qml components/ScreenState.qml daemons/Shortcuts.qml \
+  modules/dashboard/Content.qml modules/drawers/ContentWindow.qml modules/drawers/Interactions.qml \
+  modules/drawers/Panels.qml modules/drawers/Regions.qml \
+  modules/nexus/pages/panels/DashboardPanel.qml \
+  modules/drawers/WindowBend.qml modules/drawers/shaders modules/media/Wrapper.qml \
+  modules/bar/Bar.qml modules/bar/components/Clock.qml \
+  FORK.md activate.sh
+git status --short   # check the list: add any other fork-only files you want tracked
+git add -A && git commit -m "custom: window bend, standalone media page, clock->dashboard"
+git update-ref refs/remotes/upstream/main 'v2.6.0^{commit}'   # makes `caelestia -v` report the truth
+git tag -f fork-v2.6.0
+git diff --stat v2.6.0 HEAD
+```
+
+`caelestia update` deploys the dotfiles from a remote repo, so `FORK.md`/`activate.sh` live only here;
+that is fine.
+
+## Update routine (when a new upstream tag appears)
+
+1. **Get on the stock shell first** (so a bad update can't take your UI with it; stock `/etc` QML
+   always matches the installed plugins):
+
+   ```sh
+   caelestia shell -k          # stop the running shell (fork or stock)
+   rm -f ~/.config/quickshell/caelestia   # fork inactive; stock takes over
+   caelestia shell -d          # stock shell running
+   ```
+
+   (If the symlink was already changed while an instance was running, use `qs list --all -j` and
+   `qs kill --pid <PID>` to get rid of extras.)
+
+2. **Update packages** normally (`yay -Syu` or `caelestia update`). Confirm the session is fine on
+   stock. Record versions: `pacman -Q caelestia-shell caelestia-cli quickshell-git hyprland`.
+
+3. **Fetch and inspect the new tag**:
+
+   ```sh
+   cd ~/Documents/CustomCaelestia
+   git fetch upstream --tags
+   git tag --list 'v*' --sort=version:refname | tail -5
+   new=v2.7.0            # newest tag
+   git log --oneline v2.6.0.."$new"
+   git diff --shortstat v2.6.0 "$new"
+   echo '--- changed both upstream and by fork (likely conflicts) ---'
+   comm -12 <(git diff --name-only v2.6.0 HEAD | sort) <(git diff --name-only v2.6.0 "$new" | sort)
+   echo '--- renames/deletes/adds ---'
+   git diff --name-status -M v2.6.0 "$new" | grep -E '^(R|D|A)'
+   echo '--- blob engine changes (WindowBend depends on this math) ---'
+   git diff v2.6.0 "$new" -- plugin/src/Caelestia/Blobs plugin/src/Caelestia/Shaders
+   ```
+
+4. **Rebase**:
+
+   ```sh
+   git tag -f "fork-before-$new"
+   git rebase "$new"
+   ```
+
+   Resolve conflicts in our hunks (usually `ContentWindow.qml`, `Interactions.qml`,
+   `dashboard/Content.qml`, `Shortcuts.qml`; rarely `Panels`/`Regions`/`ScreenState`/`DashboardPanel`).
+   Keep `settings.watchFiles: false` in `shell.qml`. If upstream moved/renamed something a fork-only
+   file references (e.g. `qs.modules.dashboard.Media`), update the import even though git didn't
+   conflict. `git rebase --abort` undoes everything if needed.
+
+   If the `Blobs`/`Shaders` diff is non-empty, port the changes into
+   `WindowBend.qml` (`buildShapeInfo`/`buildPanelVecs`) and `windowbend.frag` (`popupSdf`), then
+   recompile (step 5). As a temporary escape hatch, disable just the bend effect with
+   `~/.config/caelestia/window-bend.json` → `{"enabled": false}` (live-reloaded, no restart).
+
+5. **Recompile the shader** (only if `windowbend.frag` or Qt/qsb changed):
+
+   ```sh
+   /usr/lib/qt6/bin/qsb -b -O --glsl "300es,330" \
+     -o modules/drawers/shaders/windowbend.frag.qsb \
+     modules/drawers/shaders/windowbend.frag
+   ```
+
+   Keep the `.qsb` committed (Quickshell loads it at runtime; editing `.frag` alone does nothing).
+
+6. **Bookkeeping**:
+
+   ```sh
+   git update-ref refs/remotes/upstream/main "$new^{commit}"
+   git tag -f "fork-$new"
+   ```
+
+7. **Static check against the installed plugins** (always on a scratch copy; never write `qmldir`
+   files into the live fork — the Qt6 tools are in `/usr/lib/qt6/bin`, not in `PATH`):
+
+   ```sh
+   tmp=$(mktemp -d); cp -a ~/Documents/CustomCaelestia "$tmp/shell"
+   python3 -I /tmp/caelestia-scratch/fork-facts/synth_qmldir.py "$tmp/shell"   # mirror of Quickshell's synthesized qmldirs
+   mkdir -p "$tmp/root" && ln -s "$tmp/shell" "$tmp/root/qs"
+   cd "$tmp/shell"
+   /usr/lib/qt6/bin/qmllint -I "$tmp/root" shell.qml
+   /usr/lib/qt6/bin/qmllint -W 0 -I "$tmp/root" \
+     components/ScreenState.qml daemons/Shortcuts.qml modules/dashboard/Content.qml \
+     modules/drawers/ContentWindow.qml modules/drawers/Interactions.qml modules/drawers/Panels.qml \
+     modules/drawers/Regions.qml modules/drawers/WindowBend.qml modules/media/Wrapper.qml \
+     modules/bar/Bar.qml modules/bar/components/Clock.qml \
+     modules/nexus/pages/panels/DashboardPanel.qml 2>&1 \
+     | grep -E 'Error:|missing-property|not found on type|Failed to import qs|Syntax error|was not found\.' \
+     | grep -v PostReloadHook || echo 'qmllint: no plugin/QML breakage signals'
+   cd /; rm -rf "$tmp"
+   ```
+
+   Ignore the known baseline noise (`Caelestia.I18n` / `Tr.qml` / `Units.qml` qmldir warnings,
+   `id-shadows-member`, `unqualified`).
+
+8. **Switch back to the fork and smoke-test** (`activate.sh` links, stops old instances, starts,
+   reloads Hyprland):
+
+   ```sh
+   ~/Documents/CustomCaelestia/activate.sh
+   qs list --all -j
+   caelestia shell drawers list | grep -qx media && echo 'media IPC present'
+   caelestia shell drawers toggle media      # media page slides in top-left
+   caelestia shell -l | grep -Ei 'windowbend|TypeError|ReferenceError|Unable to assign|missing' | tail
+   ```
+
+   Visually check a few popups (launcher, sidebar, dashboard, media page) over windows for the bend
+   effect and the focus highlight, and click the clock to open the dashboard.
+
+## Rollback at any time
+
+```sh
+caelestia shell -k                 # stop fork (while symlink exists this targets the fork)
+rm ~/.config/quickshell/caelestia  # fork inactive -> stock /etc shell
+caelestia shell -d                 # start stock (always matches installed plugins)
+```
+
+If something is stuck: `qs list --all -j`, `qs kill --pid <PID>`, `rm -f ~/.config/quickshell/caelestia`,
+`caelestia shell -d`. While stock runs, `SUPER+ALT+M` does nothing (stock only registers known
+`caelestia:*` shortcuts).
+
+Prefer stock fallback over pinning packages. If you really must postpone an update:
+`yay -Syu --ignore caelestia-shell` (`caelestia update` has no ignore flag; `quickshell-git`,
+`hyprland`, Qt still move regardless).
+
+## General hygiene for future customisations
+
+- Keep each customisation as its own small commit on top of upstream tags; rebase early and often.
+- Prefer user-owned config (`~/.config/caelestia/hypr-user.lua`, `hypr-vars.lua`, `shell.json`,
+  `window-bend.json`) over editing dots-managed files (`~/.config/hypr/*`, `/etc`, `/usr`).
+- Never run `caelestia install`/`caelestia update` while an unverified fork is active.
+- Test in an isolated compositor first; never point test shells at the live `WAYLAND_DISPLAY` and
+  remember Caelestia's theme CLI writes terminal OSC sequences to `/dev/pts/*` (harness shim in
+  `/tmp/caelestia-scratch/harness/pyshim` prevents that there).

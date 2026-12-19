@@ -23,6 +23,7 @@ CustomMouseArea {
     property bool osdShortcutActive
     property bool utilitiesShortcutActive
     property bool sidebarShortcutActive
+    property bool mediaShortcutActive
 
     function withinPanelHeight(panel: Item, x: real, y: real): bool {
         const panelY = root.borderThickness + panel.y;
@@ -89,6 +90,9 @@ CustomMouseArea {
 
             if (Config.sidebar.showOnHover && !sidebarShortcutActive)
                 screenState.sidebar = false;
+
+            if (!mediaShortcutActive)
+                screenState.media = false;
         }
     }
 
@@ -232,6 +236,10 @@ CustomMouseArea {
                 screenState.dashboard = false;
         }
 
+        // Media page: shortcut mode ends once the cursor enters the page, so leaving closes it
+        if (mediaShortcutActive && inTopPanel(panels.mediaPage, x, y))
+            mediaShortcutActive = false;
+
         // Show utilities on hover
         const showUtilities = Config.utilities.showOnHover && inBottomPanel(panels.utilities, x, y, true);
 
@@ -286,6 +294,16 @@ CustomMouseArea {
             } else {
                 // Dashboard hidden, clear shortcut flag
                 root.dashboardShortcutActive = false;
+            }
+        }
+
+        function onMediaChanged() {
+            if (root.screenState.media) {
+                // Media page became visible, treat as shortcut mode unless the cursor is on it
+                if (!root.inTopPanel(root.panels.mediaPage, root.mouseX, root.mouseY))
+                    root.mediaShortcutActive = true;
+            } else {
+                root.mediaShortcutActive = false;
             }
         }
 

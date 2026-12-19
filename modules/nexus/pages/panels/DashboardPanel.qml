@@ -39,11 +39,18 @@ PageBase {
         }
 
         ToggleRow {
-            last: true
             text: Tr.tr("Show clock seconds")
             subtext: Tr.tr("Display seconds for the clock in the main panel")
             checked: Config.dashboard.showClockSeconds
             onToggled: GlobalConfig.dashboard.showClockSeconds = checked
+        }
+
+        ToggleRow {
+            last: true
+            text: Tr.tr("Media page")
+            subtext: Tr.tr("Allow the standalone media page (top left) to open")
+            checked: Config.dashboard.showMedia
+            onToggled: GlobalConfig.dashboard.showMedia = checked
         }
 
         // Tabs
@@ -56,12 +63,6 @@ PageBase {
             text: Tr.tr("Dashboard")
             checked: Config.dashboard.showDashboard
             onToggled: GlobalConfig.dashboard.showDashboard = checked
-        }
-
-        ToggleRow {
-            text: Tr.tr("Media")
-            checked: Config.dashboard.showMedia
-            onToggled: GlobalConfig.dashboard.showMedia = checked
         }
 
         ToggleRow {

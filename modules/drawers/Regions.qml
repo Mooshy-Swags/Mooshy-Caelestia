@@ -34,6 +34,12 @@ Region {
     }
 
     R {
+        panel: root.panels.mediaPage
+        y: 0
+        height: panel.height * (1 - root.panels.mediaPage.offsetScale) + root.borderThickness
+    }
+
+    R {
         id: sessionRegion
 
         panel: root.panels.sessionWrapper
