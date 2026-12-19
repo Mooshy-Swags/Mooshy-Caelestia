@@ -108,10 +108,20 @@ that is fine.
 
 This repo is also backed up to a private GitHub repository: `origin` =
 `git@github.com:Mooshy-Swags/Mooshy-Caelestia.git` (`main` + tags). After a verified rebase:
-`git push origin main` and `git push origin --tags` (local `fork-before-*` safety tags can stay local).
+`git push --force-with-lease origin main` and `git push origin --tags` (a rebase rewrites the custom commits, so main needs `--force-with-lease`; local `fork-before-*` safety tags can stay local).
 `upstream`'s push URL is set to `DISABLED` so a typo cannot push to caelestia-dots/shell.
 
 ## Update routine (when a new upstream tag appears)
+
+**Automated:** the `AutoUpdater` repo (`~/Documents/Updater/update-all-custom.sh`,
+installed as `~/.local/bin/update-all-custom`) runs the regular system updater and then
+all steps below (rebase, shader recompile, lint, push, shell restart). If anything needs a
+human (rebase conflicts, or upstream changed the Blobs/Shaders sources) it stops without
+leaving a half-done rebase, rolls back to the last verified state, exits `10` and prints
+`CONFLICTS_NEED_MANUAL_RESOLUTION=yes` / `MANUAL_ACTION_REQUIRED=yes`. Use
+`update-all-custom --check` beforehand to simulate the rebase read-only and see whether
+conflicts will need manual resolution. The manual steps below are what to do when it asks,
+and for updating by hand.
 
 1. **Get on the stock shell first** (so a bad update can't take your UI with it; stock `/etc` QML
    always matches the installed plugins):
@@ -178,6 +188,7 @@ This repo is also backed up to a private GitHub repository: `origin` =
    ```sh
    git update-ref refs/remotes/upstream/main "$new^{commit}"
    git tag -f "fork-$new"
+   git push --force-with-lease origin main && git push origin --tags
    ```
 
 7. **Static check against the installed plugins** (always on a scratch copy; never write `qmldir`
