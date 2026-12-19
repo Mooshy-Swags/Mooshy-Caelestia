@@ -40,12 +40,16 @@ Scope {
     CustomShortcut {
         // qmllint enable unresolved-type
         name: "showall"
-        description: "Toggle launcher, dashboard and osd"
+        description: "Toggle launcher, dashboard, osd and media page"
         onPressed: {
             if (root.hasFullscreen)
                 return;
             const v = ShellState.forActive();
-            v.launcher = v.dashboard = v.osd = v.utilities = !(v.launcher || v.dashboard || v.osd || v.utilities);
+            const mediaEnabled = Config.forScreen(v.modelData.name).dashboard.showMedia;
+            const open = v.launcher || v.dashboard || v.osd || v.utilities || (mediaEnabled && v.media);
+            v.launcher = v.dashboard = v.osd = v.utilities = !open;
+            if (mediaEnabled)
+                v.media = !open;
         }
     }
 
@@ -129,9 +133,11 @@ Scope {
     IpcHandler {
         function toggle(drawer: string): void {
             if (list().split("\n").includes(drawer)) {
-                if (root.hasFullscreen && ["launcher", "session", "dashboard"].includes(drawer))
+                if (root.hasFullscreen && ["launcher", "session", "dashboard", "media"].includes(drawer))
                     return;
                 const screenState = ShellState.forActive();
+                if (drawer === "media" && !Config.forScreen(screenState.modelData.name).dashboard.showMedia)
+                    return;
                 screenState[drawer] = !screenState[drawer];
             } else {
                 console.warn(lc, `Drawer "${drawer}" does not exist`);

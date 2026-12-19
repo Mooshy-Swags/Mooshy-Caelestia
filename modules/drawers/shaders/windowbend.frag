@@ -8,6 +8,13 @@ layout(location = 0) out vec4 fragColor;
 // border (thickness, smoothing, colour) as the outer edge frame.
 //
 // Keep the uniform block in sync with WindowBend.qml.
+//
+// Qt 6 ShaderEffect has no array uniforms, so per-item data arrives as named vec4
+// uniforms: pd0..pd79 = 16 popup shapes x 5 (identical layout to blob.frag: rect,
+// props, inverse deform matrix, screen half extents, corner radii) and wd0..wd31 =
+// 16 windows x 2: (cx, cy, hw, hh), (radius, focused, 0, 0). The per-item reads
+// below are unrolled because dynamic indexing of the uniform block is not possible
+// and copying all uniforms into private arrays per fragment is far too slow.
 layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
@@ -22,10 +29,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 bandColor;       // rgb of the border colour (same as the outer edge border)
     vec4 activeColor;     // rgba of the focused window's border
     vec4 inactiveColor;   // rgba of an unfocused window's border
-    // Qt 6 ShaderEffect has no array uniforms, so per-item data is passed as
-    // individually named vec4s: 16 popup shapes x 5 (identical layout to
-    // blob.frag) followed by 16 windows x 2: (cx, cy, hw, hh),
-    // (radius, focused, 0, 0).
+    vec4 popupBounds;     // minX, minY, maxX, maxY of the popup union + thickness + fillet
     vec4 pd0;
     vec4 pd1;
     vec4 pd2;
@@ -140,126 +144,6 @@ layout(std140, binding = 0) uniform buf {
     vec4 wd31;
 };
 
-
-// Unpack the named uniforms into arrays (see uniform block above).
-vec4 rectData[80];
-vec4 windowData[32];
-
-void unpackData() {
-    rectData[0] = pd0;
-    rectData[1] = pd1;
-    rectData[2] = pd2;
-    rectData[3] = pd3;
-    rectData[4] = pd4;
-    rectData[5] = pd5;
-    rectData[6] = pd6;
-    rectData[7] = pd7;
-    rectData[8] = pd8;
-    rectData[9] = pd9;
-    rectData[10] = pd10;
-    rectData[11] = pd11;
-    rectData[12] = pd12;
-    rectData[13] = pd13;
-    rectData[14] = pd14;
-    rectData[15] = pd15;
-    rectData[16] = pd16;
-    rectData[17] = pd17;
-    rectData[18] = pd18;
-    rectData[19] = pd19;
-    rectData[20] = pd20;
-    rectData[21] = pd21;
-    rectData[22] = pd22;
-    rectData[23] = pd23;
-    rectData[24] = pd24;
-    rectData[25] = pd25;
-    rectData[26] = pd26;
-    rectData[27] = pd27;
-    rectData[28] = pd28;
-    rectData[29] = pd29;
-    rectData[30] = pd30;
-    rectData[31] = pd31;
-    rectData[32] = pd32;
-    rectData[33] = pd33;
-    rectData[34] = pd34;
-    rectData[35] = pd35;
-    rectData[36] = pd36;
-    rectData[37] = pd37;
-    rectData[38] = pd38;
-    rectData[39] = pd39;
-    rectData[40] = pd40;
-    rectData[41] = pd41;
-    rectData[42] = pd42;
-    rectData[43] = pd43;
-    rectData[44] = pd44;
-    rectData[45] = pd45;
-    rectData[46] = pd46;
-    rectData[47] = pd47;
-    rectData[48] = pd48;
-    rectData[49] = pd49;
-    rectData[50] = pd50;
-    rectData[51] = pd51;
-    rectData[52] = pd52;
-    rectData[53] = pd53;
-    rectData[54] = pd54;
-    rectData[55] = pd55;
-    rectData[56] = pd56;
-    rectData[57] = pd57;
-    rectData[58] = pd58;
-    rectData[59] = pd59;
-    rectData[60] = pd60;
-    rectData[61] = pd61;
-    rectData[62] = pd62;
-    rectData[63] = pd63;
-    rectData[64] = pd64;
-    rectData[65] = pd65;
-    rectData[66] = pd66;
-    rectData[67] = pd67;
-    rectData[68] = pd68;
-    rectData[69] = pd69;
-    rectData[70] = pd70;
-    rectData[71] = pd71;
-    rectData[72] = pd72;
-    rectData[73] = pd73;
-    rectData[74] = pd74;
-    rectData[75] = pd75;
-    rectData[76] = pd76;
-    rectData[77] = pd77;
-    rectData[78] = pd78;
-    rectData[79] = pd79;
-    windowData[0] = wd0;
-    windowData[1] = wd1;
-    windowData[2] = wd2;
-    windowData[3] = wd3;
-    windowData[4] = wd4;
-    windowData[5] = wd5;
-    windowData[6] = wd6;
-    windowData[7] = wd7;
-    windowData[8] = wd8;
-    windowData[9] = wd9;
-    windowData[10] = wd10;
-    windowData[11] = wd11;
-    windowData[12] = wd12;
-    windowData[13] = wd13;
-    windowData[14] = wd14;
-    windowData[15] = wd15;
-    windowData[16] = wd16;
-    windowData[17] = wd17;
-    windowData[18] = wd18;
-    windowData[19] = wd19;
-    windowData[20] = wd20;
-    windowData[21] = wd21;
-    windowData[22] = wd22;
-    windowData[23] = wd23;
-    windowData[24] = wd24;
-    windowData[25] = wd25;
-    windowData[26] = wd26;
-    windowData[27] = wd27;
-    windowData[28] = wd28;
-    windowData[29] = wd29;
-    windowData[30] = wd30;
-    windowData[31] = wd31;
-}
-
 float sdRoundedBox(vec2 p, vec2 center, vec2 halfSize, float radius) {
     vec2 d = abs(p - center) - halfSize + vec2(radius);
     return length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - radius;
@@ -280,46 +164,138 @@ float smin(float a, float b, float k) {
     return max(k, min(a, b)) - length(max(vec2(k) - vec2(a, b), vec2(0.0)));
 }
 
-// Merged SDF of the popup blob shapes. Mirrors the non-inverted part of
-// blob.frag (rounded box evaluation, deformation, minimum-eigenvalue
-// correction, pairwise smooth min with exclusions) so that the offset band and
-// fillets track the rendered popup contour exactly.
+// Signed distance of one popup blob rect, identical to blob.frag's non-inverted
+// evaluation (rounded box with per-corner radii, deformation, min-eigenvalue
+// correction, AABB early-out).
+float panelDist(vec2 pixel, vec4 rect, vec4 props, vec4 invDm, vec4 sh, vec4 radii) {
+    vec2 center = rect.xy + props.yz;
+    vec2 extent = sh.xy + vec2(thickness + max(smoothing, filletRadius) * 2.0 + 2.0);
+    if (abs(pixel.x - center.x) > extent.x || abs(pixel.y - center.y) > extent.y)
+        return 1e10;
+
+    mat2 invDeform = mat2(invDm.xy, invDm.zw);
+    vec2 transformedPixel = center + invDeform * (pixel - center);
+    float d = sdRoundedBox4(transformedPixel, center, rect.zw, radii);
+    return d * max(props.w, 0.01);
+}
+
+float coverage(float d) {
+    float w = fwidth(d);
+    return 1.0 - smoothstep(-w, w, d);
+}
+
+// Merged SDF of the popup blob shapes: same rounded-box evaluation, deformation,
+// minimum-eigenvalue correction, pairwise smooth min and exclusion masks as
+// blob.frag, so that the offset band and fillets track the rendered popup contour.
 float popupSdf(vec2 pixel) {
     float dArr[16];
-    for (int i = 0; i < rectCount; i++) {
-        vec4 rect = rectData[i * 5];         // cx, cy, hw, hh
-        vec4 props = rectData[i * 5 + 1];    // excludeMask, offsetX, offsetY, minEig
-        vec4 invDm = rectData[i * 5 + 2];    // inverse deform matrix
-        vec4 sh = rectData[i * 5 + 3];       // screenHalfX, screenHalfY, 0, 0
-        vec4 radii = rectData[i * 5 + 4];    // effective per-corner radii (tr, br, bl, tl)
-
-        vec2 center = rect.xy + props.yz;
-
-        // Early-out: the band and its fillet can only be influenced while the
-        // rect's SDF is below thickness + smoothing, so pad the AABB by both.
-        vec2 extent = sh.xy + vec2(thickness + max(smoothing, filletRadius) * 2.0 + 2.0);
-        if (abs(pixel.x - center.x) > extent.x || abs(pixel.y - center.y) > extent.y) {
-            dArr[i] = 1e10;
-            continue;
-        }
-
-        mat2 invDeform = mat2(invDm.xy, invDm.zw);
-        vec2 transformedPixel = center + invDeform * (pixel - center);
-        float d = sdRoundedBox4(transformedPixel, center, rect.zw, radii);
-
-        d *= max(props.w, 0.01);
-        dArr[i] = d;
+    float mArr[16];
+    if (rectCount > 0) {
+        dArr[0] = panelDist(pixel, pd0, pd1, pd2, pd3, pd4);
+        mArr[0] = pd1.x;
+    } else {
+        dArr[0] = 1e10; mArr[0] = 0.0;
+    }
+    if (rectCount > 1) {
+        dArr[1] = panelDist(pixel, pd5, pd6, pd7, pd8, pd9);
+        mArr[1] = pd6.x;
+    } else {
+        dArr[1] = 1e10; mArr[1] = 0.0;
+    }
+    if (rectCount > 2) {
+        dArr[2] = panelDist(pixel, pd10, pd11, pd12, pd13, pd14);
+        mArr[2] = pd11.x;
+    } else {
+        dArr[2] = 1e10; mArr[2] = 0.0;
+    }
+    if (rectCount > 3) {
+        dArr[3] = panelDist(pixel, pd15, pd16, pd17, pd18, pd19);
+        mArr[3] = pd16.x;
+    } else {
+        dArr[3] = 1e10; mArr[3] = 0.0;
+    }
+    if (rectCount > 4) {
+        dArr[4] = panelDist(pixel, pd20, pd21, pd22, pd23, pd24);
+        mArr[4] = pd21.x;
+    } else {
+        dArr[4] = 1e10; mArr[4] = 0.0;
+    }
+    if (rectCount > 5) {
+        dArr[5] = panelDist(pixel, pd25, pd26, pd27, pd28, pd29);
+        mArr[5] = pd26.x;
+    } else {
+        dArr[5] = 1e10; mArr[5] = 0.0;
+    }
+    if (rectCount > 6) {
+        dArr[6] = panelDist(pixel, pd30, pd31, pd32, pd33, pd34);
+        mArr[6] = pd31.x;
+    } else {
+        dArr[6] = 1e10; mArr[6] = 0.0;
+    }
+    if (rectCount > 7) {
+        dArr[7] = panelDist(pixel, pd35, pd36, pd37, pd38, pd39);
+        mArr[7] = pd36.x;
+    } else {
+        dArr[7] = 1e10; mArr[7] = 0.0;
+    }
+    if (rectCount > 8) {
+        dArr[8] = panelDist(pixel, pd40, pd41, pd42, pd43, pd44);
+        mArr[8] = pd41.x;
+    } else {
+        dArr[8] = 1e10; mArr[8] = 0.0;
+    }
+    if (rectCount > 9) {
+        dArr[9] = panelDist(pixel, pd45, pd46, pd47, pd48, pd49);
+        mArr[9] = pd46.x;
+    } else {
+        dArr[9] = 1e10; mArr[9] = 0.0;
+    }
+    if (rectCount > 10) {
+        dArr[10] = panelDist(pixel, pd50, pd51, pd52, pd53, pd54);
+        mArr[10] = pd51.x;
+    } else {
+        dArr[10] = 1e10; mArr[10] = 0.0;
+    }
+    if (rectCount > 11) {
+        dArr[11] = panelDist(pixel, pd55, pd56, pd57, pd58, pd59);
+        mArr[11] = pd56.x;
+    } else {
+        dArr[11] = 1e10; mArr[11] = 0.0;
+    }
+    if (rectCount > 12) {
+        dArr[12] = panelDist(pixel, pd60, pd61, pd62, pd63, pd64);
+        mArr[12] = pd61.x;
+    } else {
+        dArr[12] = 1e10; mArr[12] = 0.0;
+    }
+    if (rectCount > 13) {
+        dArr[13] = panelDist(pixel, pd65, pd66, pd67, pd68, pd69);
+        mArr[13] = pd66.x;
+    } else {
+        dArr[13] = 1e10; mArr[13] = 0.0;
+    }
+    if (rectCount > 14) {
+        dArr[14] = panelDist(pixel, pd70, pd71, pd72, pd73, pd74);
+        mArr[14] = pd71.x;
+    } else {
+        dArr[14] = 1e10; mArr[14] = 0.0;
+    }
+    if (rectCount > 15) {
+        dArr[15] = panelDist(pixel, pd75, pd76, pd77, pd78, pd79);
+        mArr[15] = pd76.x;
+    } else {
+        dArr[15] = 1e10; mArr[15] = 0.0;
     }
 
     float mergedSdf = 1e10;
-    for (int i = 0; i < rectCount; i++)
+    for (int i = 0; i < 16; i++)
         mergedSdf = min(mergedSdf, dArr[i]);
 
-    for (int i = 0; i < rectCount; i++) {
+    for (int i = 0; i < 16; i++) {
         if (dArr[i] >= 1e9)
             continue;
-        int excludeMask = int(rectData[i * 5 + 1].x + 0.5);
-        for (int j = i + 1; j < rectCount; j++) {
+        int excludeMask = int(mArr[i] + 0.5);
+        for (int j = i + 1; j < 16; j++) {
             if (dArr[j] >= 1e9)
                 continue;
             if ((excludeMask & (1 << j)) != 0)
@@ -333,15 +309,32 @@ float popupSdf(vec2 pixel) {
     return mergedSdf;
 }
 
-float coverage(float d) {
-    float w = fwidth(d);
-    return 1.0 - smoothstep(-w, w, d);
+// Window silhouette SDF and bent cut-out SDF for one window.
+// rect = (cx, cy, hw, hh) of the silhouette (content rect + compositor border),
+// props = (radius, focused, 0, 0). The cut region is smin(band, outside-of-window):
+// the same circular fillet the outer edge frame uses where it joins a popup.
+vec2 windowEval(float dBand, vec2 pixel, vec4 rect, vec4 props) {
+    float wr = min(props.x, min(rect.z, rect.w));
+    float dS = sdRoundedBox(pixel, rect.xy, rect.zw, wr);
+    float dH = 1e10;
+    if (dS <= filletRadius + 2.0) {
+        if (dBand >= filletRadius)
+            dH = -dS;
+        else
+            dH = smin(dBand, -dS, filletRadius);
+    }
+    return vec2(dS, dH);
 }
 
 void main() {
-    unpackData();
-
     vec2 pixel = qt_TexCoord0 * vec2(itemWidth, itemHeight);
+
+    // Cheap rejection for the majority of the screen: nothing is drawn outside
+    // the popups + band + fillet reach.
+    if (pixel.x < popupBounds.x || pixel.x > popupBounds.z || pixel.y < popupBounds.y || pixel.y > popupBounds.w) {
+        fragColor = vec4(0.0);
+        return;
+    }
 
     // The band is the popup union thickened by the outer-edge border thickness,
     // i.e. the same border that is drawn along the outer edge of the screen.
@@ -350,31 +343,125 @@ void main() {
         fragColor = vec4(0.0);
         return;
     }
-    float material = dBand;
 
-    // Window silhouettes (content + compositor border). A window's outline bends
-    // away from the popup with the same circular fillet the outer edge frame uses
-    // where it joins a popup, so the cut region is smin(band, outside-of-window).
     float dSArr[16];
     float dHArr[16];
-    for (int i = 0; i < windowCount; i++) {
-        vec4 wrect = windowData[i * 2];
-        vec4 wprops = windowData[i * 2 + 1];
-        float wr = min(wprops.x, min(wrect.z, wrect.w));
-        float dS = sdRoundedBox(pixel, wrect.xy, wrect.zw, wr);
-        float dH = 1e10;
+    float fArr[16];
+    vec2 wv;
+    if (windowCount > 0) {
+        wv = windowEval(dBand, pixel, wd0, wd1);
+        dSArr[0] = wv.x; dHArr[0] = wv.y; fArr[0] = wd1.y;
+    } else {
+        dSArr[0] = 1e10; dHArr[0] = 1e10; fArr[0] = 0.0;
+    }
+    if (windowCount > 1) {
+        wv = windowEval(dBand, pixel, wd2, wd3);
+        dSArr[1] = wv.x; dHArr[1] = wv.y; fArr[1] = wd3.y;
+    } else {
+        dSArr[1] = 1e10; dHArr[1] = 1e10; fArr[1] = 0.0;
+    }
+    if (windowCount > 2) {
+        wv = windowEval(dBand, pixel, wd4, wd5);
+        dSArr[2] = wv.x; dHArr[2] = wv.y; fArr[2] = wd5.y;
+    } else {
+        dSArr[2] = 1e10; dHArr[2] = 1e10; fArr[2] = 0.0;
+    }
+    if (windowCount > 3) {
+        wv = windowEval(dBand, pixel, wd6, wd7);
+        dSArr[3] = wv.x; dHArr[3] = wv.y; fArr[3] = wd7.y;
+    } else {
+        dSArr[3] = 1e10; dHArr[3] = 1e10; fArr[3] = 0.0;
+    }
+    if (windowCount > 4) {
+        wv = windowEval(dBand, pixel, wd8, wd9);
+        dSArr[4] = wv.x; dHArr[4] = wv.y; fArr[4] = wd9.y;
+    } else {
+        dSArr[4] = 1e10; dHArr[4] = 1e10; fArr[4] = 0.0;
+    }
+    if (windowCount > 5) {
+        wv = windowEval(dBand, pixel, wd10, wd11);
+        dSArr[5] = wv.x; dHArr[5] = wv.y; fArr[5] = wd11.y;
+    } else {
+        dSArr[5] = 1e10; dHArr[5] = 1e10; fArr[5] = 0.0;
+    }
+    if (windowCount > 6) {
+        wv = windowEval(dBand, pixel, wd12, wd13);
+        dSArr[6] = wv.x; dHArr[6] = wv.y; fArr[6] = wd13.y;
+    } else {
+        dSArr[6] = 1e10; dHArr[6] = 1e10; fArr[6] = 0.0;
+    }
+    if (windowCount > 7) {
+        wv = windowEval(dBand, pixel, wd14, wd15);
+        dSArr[7] = wv.x; dHArr[7] = wv.y; fArr[7] = wd15.y;
+    } else {
+        dSArr[7] = 1e10; dHArr[7] = 1e10; fArr[7] = 0.0;
+    }
+    if (windowCount > 8) {
+        wv = windowEval(dBand, pixel, wd16, wd17);
+        dSArr[8] = wv.x; dHArr[8] = wv.y; fArr[8] = wd17.y;
+    } else {
+        dSArr[8] = 1e10; dHArr[8] = 1e10; fArr[8] = 0.0;
+    }
+    if (windowCount > 9) {
+        wv = windowEval(dBand, pixel, wd18, wd19);
+        dSArr[9] = wv.x; dHArr[9] = wv.y; fArr[9] = wd19.y;
+    } else {
+        dSArr[9] = 1e10; dHArr[9] = 1e10; fArr[9] = 0.0;
+    }
+    if (windowCount > 10) {
+        wv = windowEval(dBand, pixel, wd20, wd21);
+        dSArr[10] = wv.x; dHArr[10] = wv.y; fArr[10] = wd21.y;
+    } else {
+        dSArr[10] = 1e10; dHArr[10] = 1e10; fArr[10] = 0.0;
+    }
+    if (windowCount > 11) {
+        wv = windowEval(dBand, pixel, wd22, wd23);
+        dSArr[11] = wv.x; dHArr[11] = wv.y; fArr[11] = wd23.y;
+    } else {
+        dSArr[11] = 1e10; dHArr[11] = 1e10; fArr[11] = 0.0;
+    }
+    if (windowCount > 12) {
+        wv = windowEval(dBand, pixel, wd24, wd25);
+        dSArr[12] = wv.x; dHArr[12] = wv.y; fArr[12] = wd25.y;
+    } else {
+        dSArr[12] = 1e10; dHArr[12] = 1e10; fArr[12] = 0.0;
+    }
+    if (windowCount > 13) {
+        wv = windowEval(dBand, pixel, wd26, wd27);
+        dSArr[13] = wv.x; dHArr[13] = wv.y; fArr[13] = wd27.y;
+    } else {
+        dSArr[13] = 1e10; dHArr[13] = 1e10; fArr[13] = 0.0;
+    }
+    if (windowCount > 14) {
+        wv = windowEval(dBand, pixel, wd28, wd29);
+        dSArr[14] = wv.x; dHArr[14] = wv.y; fArr[14] = wd29.y;
+    } else {
+        dSArr[14] = 1e10; dHArr[14] = 1e10; fArr[14] = 0.0;
+    }
+    if (windowCount > 15) {
+        wv = windowEval(dBand, pixel, wd30, wd31);
+        dSArr[15] = wv.x; dHArr[15] = wv.y; fArr[15] = wd31.y;
+    } else {
+        dSArr[15] = 1e10; dHArr[15] = 1e10; fArr[15] = 0.0;
+    }
 
-        // Only windows whose boundary is near the band can be bent by it.
-        if (dS <= filletRadius + 2.0) {
-            if (dBand >= filletRadius)
-                dH = -dS;
-            else
-                dH = smin(dBand, -dS, filletRadius);
-            material = min(material, max(dS, dH));
-        }
+    // Occlusion: occlArr[i] is the smallest silhouette distance of the windows
+    // drawn above window i (windows are ordered bottom to top), clamped to 0.
+    // A lower window may only bend/outline pixels not covered by a higher one.
+    float occlArr[16];
+    for (int i = 0; i < 16; i++)
+        occlArr[i] = 1e10;
+    float above = 1e10;
+    for (int i = windowCount - 1; i >= 0; i--) {
+        occlArr[i] = above;
+        above = min(above, dSArr[i]);
+    }
 
-        dSArr[i] = dS;
-        dHArr[i] = dH;
+    float material = dBand;
+    for (int i = 0; i < 16; i++) {
+        if (dHArr[i] >= 1e9 || occlArr[i] <= 0.0)
+            continue;
+        material = min(material, max(dSArr[i], dHArr[i]));
     }
 
     float a = coverage(material);
@@ -383,15 +470,15 @@ void main() {
 
     // Focus highlight: trace the border width on the visible side of each bent
     // window outline, limited to the bend region so untouched window edges keep
-    // their compositor-drawn border. Windows are ordered bottom to top.
-    for (int i = 0; i < windowCount; i++) {
-        if (dHArr[i] >= 1e9)
+    // their compositor-drawn border, and kept off the window's own border band
+    // (dS > -strokeWidth) so the compositor border is not alpha-blended twice.
+    for (int i = 0; i < 16; i++) {
+        if (dHArr[i] >= 1e9 || occlArr[i] <= 0.0)
             continue;
-
-        float strip = max(max(dHArr[i] - strokeWidth, -dHArr[i]), max(dSArr[i], dBand - filletRadius));
+        float strip = max(max(dHArr[i] - strokeWidth, -dHArr[i]), max(dSArr[i] + strokeWidth, dBand - filletRadius));
         float s = coverage(strip);
         if (s > 0.0) {
-            vec4 c = windowData[i * 2 + 1].y > 0.5 ? activeColor : inactiveColor;
+            vec4 c = fArr[i] > 0.5 ? activeColor : inactiveColor;
             float sa = s * c.a;
             outCol.rgb = c.rgb * sa + outCol.rgb * (1.0 - sa);
             outCol.a = sa + outCol.a * (1.0 - sa);

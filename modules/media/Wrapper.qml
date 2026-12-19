@@ -14,14 +14,23 @@ Item {
 
     required property ScreenState screenState
 
+    readonly property real pageWidth: Tokens.sizes.dashboard.mediaTabWidth
+    readonly property real pageHeight: Tokens.sizes.dashboard.mediaTabHeight
     readonly property bool shouldBeActive: screenState.media && Config.dashboard.showMedia
     property real offsetScale: shouldBeActive ? 0 : 1
 
     visible: offsetScale < 1
     anchors.topMargin: (-implicitHeight - 5) * offsetScale
-    implicitHeight: content.implicitHeight
-    implicitWidth: content.implicitWidth || Tokens.sizes.dashboard.mediaTabWidth
+    implicitHeight: content.implicitHeight || pageHeight
+    implicitWidth: content.implicitWidth || pageWidth
     opacity: 1 - offsetScale
+
+    // Clear the persisted open state whenever the page cannot be active (e.g. the
+    // media page toggle is disabled in Nexus) so re-enabling starts closed.
+    onShouldBeActiveChanged: {
+        if (!shouldBeActive && screenState.media)
+            screenState.media = false;
+    }
 
     Behavior on offsetScale {
         Anim {}

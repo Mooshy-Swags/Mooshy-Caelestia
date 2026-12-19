@@ -48,6 +48,14 @@ CustomMouseArea {
         return y < Math.max(Config.border.minThickness, Config.border.thickness + panelHeight) && withinPanelWidth(panel, x, y);
     }
 
+    // Exact bounds of the media page (no hover margin), used to close it on leave.
+    function inMediaPage(x: real, y: real): bool {
+        const page = panels.mediaPage;
+        const pageX = bar.implicitWidth + page.x;
+        const pageY = borderThickness + page.y;
+        return x >= pageX && x <= pageX + page.width && y >= pageY && y <= pageY + page.height;
+    }
+
     function inBottomPanel(panel: Item, x: real, y: real, isCorner = false): bool {
         const panelHeight = panel.height * (1 - (panel.offsetScale ?? 0)); // qmllint disable missing-property
         return y > height - Math.max(Config.border.minThickness, Config.border.thickness + panelHeight) - (isCorner ? Config.border.rounding : 0) && withinPanelWidth(panel, x, y);
@@ -236,9 +244,14 @@ CustomMouseArea {
                 screenState.dashboard = false;
         }
 
-        // Media page: shortcut mode ends once the cursor enters the page, so leaving closes it
-        if (mediaShortcutActive && inTopPanel(panels.mediaPage, x, y))
-            mediaShortcutActive = false;
+        // Media page: shortcut mode ends once the cursor enters the page; leaving the
+        // page afterwards (onto the bar, top border, window, ...) closes it.
+        if (mediaShortcutActive) {
+            if (inMediaPage(x, y))
+                mediaShortcutActive = false;
+        } else if (screenState.media && !inMediaPage(x, y)) {
+            screenState.media = false;
+        }
 
         // Show utilities on hover
         const showUtilities = Config.utilities.showOnHover && inBottomPanel(panels.utilities, x, y, true);
@@ -269,10 +282,12 @@ CustomMouseArea {
                 root.osdShortcutActive = false;
                 root.utilitiesShortcutActive = false;
                 root.sidebarShortcutActive = false;
+                root.mediaShortcutActive = false;
 
-                // Also hide dashboard and OSD if they're not being hovered
+                // Also hide dashboard, OSD and media page if they're not being hovered
                 const inDashboardArea = root.inTopPanel(root.panels.dashboard, root.mouseX, root.mouseY);
                 const inOsdArea = root.inRightPanel(root.panels.osdWrapper, root.mouseX, root.mouseY);
+                const inMediaArea = root.inMediaPage(root.mouseX, root.mouseY);
 
                 if (!inDashboardArea) {
                     root.screenState.dashboard = false;
@@ -280,6 +295,9 @@ CustomMouseArea {
                 if (!inOsdArea) {
                     root.screenState.osd = false;
                     root.panels.osd.hovered = false;
+                }
+                if (!inMediaArea && root.screenState.media) {
+                    root.screenState.media = false;
                 }
             }
         }
@@ -299,8 +317,14 @@ CustomMouseArea {
 
         function onMediaChanged() {
             if (root.screenState.media) {
-                // Media page became visible, treat as shortcut mode unless the cursor is on it
-                if (!root.inTopPanel(root.panels.mediaPage, root.mouseX, root.mouseY))
+                // Media page became visible: shortcut mode unless the cursor is already
+                // over the area the page opens in (the wrapper is still slid out while
+                // animating in, so test the target rect rather than the animated one).
+                const page = root.panels.mediaPage;
+                const left = root.bar.implicitWidth;
+                const top = root.borderThickness;
+                const overPage = root.mouseX >= left && root.mouseX <= left + page.pageWidth && root.mouseY >= top && root.mouseY <= top + page.pageHeight;
+                if (!overPage)
                     root.mediaShortcutActive = true;
             } else {
                 root.mediaShortcutActive = false;

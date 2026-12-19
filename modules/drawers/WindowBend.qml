@@ -43,13 +43,15 @@ ShaderEffect {
             return borderThickness;
         return Math.min(t, borderThickness);
     }
+    // Scales the fillet with the (animating) border thickness so it shrinks to 0
+    // during a fullscreen transition instead of snapping off at the end.
+    readonly property real thicknessRatio: Math.max(0, Math.min(1, borderThickness / Math.max(1, Config.border.thickness)))
     readonly property real filletRadius: {
         if (!bendEnabled || thickness <= 0.5 || roundingScale <= 0)
             return 0;
         const f = overrides.filletRadius;
-        if (f === undefined || f < 0)
-            return Config.border.smoothing;
-        return f;
+        const base = f === undefined || f < 0 ? Config.border.smoothing : f;
+        return base * thicknessRatio;
     }
     readonly property real strokeWidth: {
         const s = overrides.strokeWidth;
@@ -473,14 +475,16 @@ ShaderEffect {
                 hw: size[0] / 2,
                 hh: size[1] / 2,
                 focused: t.activated === true,
-                order: typeof ipc.focusHistoryID === "number" ? ipc.focusHistoryID : 1e6
+                order: typeof ipc.focusHistoryID === "number" && ipc.focusHistoryID >= 0 ? ipc.focusHistoryID : 1e6
             });
         }
-        // Bottom to top: Hyprland's focusHistoryID is 0 for the most recently focused
+        // Bottom to top: Hyprland's focusHistoryID is 0 for the most recently focused.
+        // Sorting descending puts the oldest first, so the last maxWindows entries are
+        // the most recently focused / topmost ones; keep those.
         out.sort((a, b) => b.order - a.order);
         if (out.length > maxWindows)
-            console.warn(`WindowBend: ${out.length} windows exceed the limit of ${maxWindows}; extra windows ignored`);
-        return out.slice(0, maxWindows);
+            console.warn(`WindowBend: ${out.length} windows exceed the limit of ${maxWindows}; keeping the ${maxWindows} most recently focused`);
+        return out.slice(-maxWindows);
     }
 
     function buildWindowVecs(): var {
@@ -535,20 +539,43 @@ ShaderEffect {
     property vector4d wd30: windowVecs[30]
     property vector4d wd31: windowVecs[31]
 
-    // Border colours as straight RGBA floats (avoid QColor's premultiplication)
-    property real bandR: surfaceColour.r
-    property real bandG: surfaceColour.g
-    property real bandB: surfaceColour.b
-    property real activeR: activeBorderColour.r
-    property real activeG: activeBorderColour.g
-    property real activeB: activeBorderColour.b
-    property real activeA: activeBorderColour.a
-    property real inactiveR: inactiveBorderColour.r
-    property real inactiveG: inactiveBorderColour.g
-    property real inactiveB: inactiveBorderColour.b
-    property real inactiveA: inactiveBorderColour.a
+    // Border colours as straight RGBA vec4s (vector4d avoids QColor's
+    // premultiplication; the names must match the shader's uniform block).
+    property vector4d bandColor: Qt.vector4d(surfaceColour.r, surfaceColour.g, surfaceColour.b, 1)
+    property vector4d activeColor: Qt.vector4d(activeBorderColour.r, activeBorderColour.g, activeBorderColour.b, activeBorderColour.a)
+    property vector4d inactiveColor: Qt.vector4d(inactiveBorderColour.r, inactiveBorderColour.g, inactiveBorderColour.b, inactiveBorderColour.a)
 
-    readonly property bool activeBend: bendEnabled && thickness > 0.5 && rectCount > 0
+    // Bounding box (minX, minY, maxX, maxY) of every popup shape dilated by the band
+    // and fillet reach, so the fragment shader can reject most pixels immediately.
+    property vector4d popupBounds: {
+        const info = shapeInfo;
+        if (info.length === 0)
+            return Qt.vector4d(0, 0, -1, -1);
+        const pad = thickness + Math.max(smoothing, filletRadius) + 4;
+        let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+        for (let i = 0; i < info.length; i++) {
+            const r = info[i];
+            const cx = r.cx + r.offX;
+            const cy = r.cy + r.offY;
+            x0 = Math.min(x0, cx - r.shX - pad);
+            x1 = Math.max(x1, cx + r.shX + pad);
+            y0 = Math.min(y0, cy - r.shY - pad);
+            y1 = Math.max(y1, cy + r.shY + pad);
+        }
+        return Qt.vector4d(x0, y0, x1, y1);
+    }
+
+    readonly property bool activeBend: bendEnabled && thickness > 0.5 && roundingScale > 0 && rectCount > 0
+
+    // Hyprland emits no IPC event for floating-window moves/resizes (and Quickshell's
+    // lastIpcObject only refreshes on a sparse set of events), so poll the toplevel
+    // geometry while the effect is active to keep the bend aligned with the windows.
+    Timer {
+        interval: 50
+        repeat: true
+        running: root.activeBend
+        onTriggered: Hyprland.refreshToplevels()
+    }
 
     // ------------------------------------------------------------------ shaders
     visible: activeBend

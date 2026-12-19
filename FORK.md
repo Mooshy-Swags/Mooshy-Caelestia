@@ -228,6 +228,21 @@ and for updating by hand.
    Visually check a few popups (launcher, sidebar, dashboard, media page) over windows for the bend
    effect and the focus highlight, and click the clock to open the dashboard.
 
+## Known limitations of the window-bend effect
+
+- Window silhouettes use Hyprland's global `general:border_size` and `decoration:rounding`
+  (circular corners, `rounding_power = 2`). Per-window `border_size` / `no_rounding` rules and
+  superellipse rounding (`rounding_power != 2`) are not reflected in the bent outline/stroke.
+- The band follows the popup union only; it does not include the outer frame's merge/sink terms.
+  With the default border thickness (10) vs smoothing (20) the band covers that junction; if you
+  set `border.thickness` below roughly `0.29 * border.smoothing` the band may not exactly match
+  the rendered blob where a popup meets the outer frame.
+- Hyprland emits no IPC event for floating-window moves/resizes, so `WindowBend` polls
+  `Hyprland.refreshToplevels()` every 50 ms while a popup is open; the bend can lag up to ~50 ms
+  behind a dragged/resizing floating window, and Hyprland animates windows toward the reported
+  `at`/`size` goal rects.
+- Window positions come from the visible workspace (and the monitor's active special workspace);
+
 ## Rollback at any time
 
 ```sh
