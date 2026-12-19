@@ -29,6 +29,11 @@ Extra files here that are not part of the shell: `activate.sh` (switch the live 
   `/usr/lib/qt6/qml/Caelestia`. The fork's QML always runs against the *installed* plugin version.
 - `shell.qml` here has `settings.watchFiles: false` (the installed build patches upstream's `true` to
   `false`; keep it `false` when rebasing).
+- Upstream's `.github/workflows` were removed from this fork: they reference upstream's
+  `ghcr.io/<owner>/shell-arch-env` image and repo-local actions / `caelestia-dots/.github`
+  reusable workflows, which cannot run in a fork. Verification is done locally by
+  `update-all-custom.sh` (Qt6 qmllint against the installed plugins). If a rebase brings a
+  modified workflow file back, resolve the conflict by dropping it (`git rm .github/workflows/...`).
 - Instance identity is `md5(resolved shell.qml path)`: the old instance started from `/etc/xdg/...` is
   invisible to `qs -c caelestia kill` once the symlink exists — always stop it first
   (`activate.sh` does this).
