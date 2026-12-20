@@ -61,7 +61,24 @@ StyledRect {
             model: ScriptModel {
                 id: model
 
-                values: root.Config.bar.statusIcons.values.filter(e => e.enabled)
+                values: {
+                    const all = root.Config.bar.statusIcons.values;
+                    const entries = all.filter(e => e.enabled);
+                    // Built-in audio button: shown below Bluetooth and above Battery
+                    // unless the status icons config already enables an audio entry.
+                    if (!all.some(e => e.id === "audio" && e.enabled)) {
+                        const audioEntry = { id: "audio", enabled: true };
+                        const btIndex = entries.findIndex(e => e.id === "bluetooth");
+                        const battIndex = entries.findIndex(e => e.id === "battery");
+                        if (btIndex >= 0)
+                            entries.splice(btIndex + 1, 0, audioEntry);
+                        else if (battIndex >= 0)
+                            entries.splice(battIndex, 0, audioEntry);
+                        else
+                            entries.push(audioEntry);
+                    }
+                    return entries;
+                }
             }
 
             DelegateChooser {

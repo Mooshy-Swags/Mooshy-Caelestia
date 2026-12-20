@@ -38,6 +38,11 @@ Singleton {
         }
     }
 
+    function setMuted(muted: bool): void {
+        if (sink?.ready && sink?.audio)
+            sink.audio.muted = muted;
+    }
+
     function incrementVolume(amount: real): void {
         setVolume(volume + (amount || GlobalConfig.services.audioIncrement));
     }
@@ -51,6 +56,11 @@ Singleton {
             source.audio.muted = false;
             source.audio.volume = Math.max(0, Math.min(GlobalConfig.services.maxVolume, newVolume));
         }
+    }
+
+    function setSourceMuted(muted: bool): void {
+        if (source?.ready && source?.audio)
+            source.audio.muted = muted;
     }
 
     function incrementSourceVolume(amount: real): void {

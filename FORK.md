@@ -46,6 +46,14 @@ This directory is a **QML-only fork** of `caelestia-shell` v2.6.0 with these cus
    (suppressed when `dashboard.showMedia` is off, or if the bar `entries` config already
    contains a `media` entry).
 3. **Clock opens the dashboard** (`modules/bar/components/Clock.qml`, `modules/bar/Bar.qml`).
+4. **Audio control panel** (`modules/bar/components/StatusIcons.qml`,
+   `modules/bar/popouts/AudioPopout.qml`, `services/Audio.qml`): a speaker button is injected into the
+   bottom status pill between the Bluetooth and Battery icons (unless the bar `statusIcons` config
+   already enables an `audio` entry). Hovering it opens a KDE-style audio popout with master output
+   volume and mute, live per-app playback stream volumes and mute, microphone volume and mute,
+   output/input device selection (`Audio.sink`/`Audio.source` radio groups), and an **Open settings**
+   button that opens the detached Audio nexus page. Mouse wheel over any slider steps the volume by
+   `services.audioIncrement`. Added `Audio.setMuted` / `Audio.setSourceMuted` helpers.
 
 Extra files here that are not part of the shell: `activate.sh` (switch the live session to the fork),
 `INSTALL.md` (step-by-step installation on another computer running Caelestia), `FORK.md` (this file).

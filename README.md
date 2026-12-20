@@ -77,6 +77,24 @@ Clicking the bar clock now opens the dashboard instead of the old calendar popup
 
 Implementation: `modules/bar/components/Clock.qml`, `modules/bar/Bar.qml`.
 
+### 4. Audio control panel
+
+A speaker icon now sits in the bottom-left status pill between the Bluetooth and Battery icons (injected by
+default unless the bar `statusIcons` config already enables an `audio` entry). Hovering it opens an audio
+popover with:
+
+- **Output** — master volume slider and mute toggle;
+- **Applications** — a live list of apps playing audio, each with its own volume slider and mute toggle
+  (apps appear and disappear as they start/stop playing);
+- **Microphone** — input volume slider and mute toggle;
+- **Output device** / **Input device** — radio-button selection of the active PipeWire sink/source;
+- **Open settings** — opens the full Audio page of the Caelestia settings nexus.
+
+The mouse wheel over any slider steps the volume by `services.audioIncrement`.
+
+Implementation: `modules/bar/components/StatusIcons.qml`, `modules/bar/popouts/AudioPopout.qml` and
+`services/Audio.qml`.
+
 ### Compatibility
 
 The fork is **QML-only**: the compiled C++ plugins (`Caelestia.Blobs`, `Caelestia.Config`, `Caelestia.Shaders`,
